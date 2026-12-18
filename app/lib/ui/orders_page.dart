@@ -58,7 +58,7 @@ class _OrdersPageState extends State<OrdersPage> {
                 final left = groups.where((g) => !g.sent && g.supplierId != null).length;
                 final names = [
                   for (final g in groups)
-                    if (g.supplierId != null) widget.catalog.suppliers[g.supplierId]?.name ?? '?',
+                    if (g.supplierId != null) widget.catalog.suppliers[g.supplierId]?.label ?? '?',
                 ];
                 return ListTile(
                   leading: Icon(left == 0 ? Icons.check_circle : Icons.pending, color: left == 0 ? Colors.green : Colors.orange),

@@ -34,7 +34,7 @@ Future<String?> pickSupplier(BuildContext context, Catalog catalog, String produ
                       o.supplierId == chosen ? Icons.radio_button_checked : Icons.radio_button_off,
                       color: o.supplierId == chosen ? Theme.of(context).colorScheme.primary : null,
                     ),
-                    title: Text(catalog.suppliers[o.supplierId]?.name ?? '?'),
+                    title: Text(catalog.suppliers[o.supplierId]?.label ?? '?'),
                     subtitle: Text(o.rawName, textDirection: TextDirection.ltr, maxLines: 1, overflow: TextOverflow.ellipsis),
                     trailing: Column(
                       mainAxisAlignment: MainAxisAlignment.center,

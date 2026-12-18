@@ -104,7 +104,7 @@ class _Suppliers extends StatelessWidget {
                   builder: (context) {
                     final last = catalog.lastLists[s.id];
                     return ListTile(
-                      title: Text(s.name + (s.active ? '' : ' (مخفي)')),
+                      title: Text(s.label + (s.active ? '' : ' (مخفي)')),
                       subtitle: Text(
                         last == null
                             ? 'لا قائمة بعد'

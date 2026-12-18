@@ -65,7 +65,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ListTile(
                       key: ValueKey(s.id),
                       leading: CircleAvatar(radius: 14, child: Text('${i + 1}')),
-                      title: Text(s.name),
+                      title: Text(s.label),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -86,7 +86,7 @@ class _SettingsPageState extends State<SettingsPage> {
               if (others.isNotEmpty) _title(context, 'باقي الموردين'),
               for (final s in others)
                 ListTile(
-                  title: Text(s.name),
+                  title: Text(s.label),
                   subtitle: Text(c.lastLists[s.id] == null ? 'لا قائمة بعد' : 'آخر قائمة: ${_d(c.lastLists[s.id]!.uploadedAt)}'),
                   trailing: IconButton(
                     icon: const Icon(Icons.star_border),
@@ -99,7 +99,7 @@ class _SettingsPageState extends State<SettingsPage> {
               for (final e in pins)
                 ListTile(
                   title: Text(c.products[e.key]!.name, textDirection: TextDirection.ltr, textAlign: TextAlign.right),
-                  subtitle: Text(c.suppliers[e.value]?.name ?? '?'),
+                  subtitle: Text(c.suppliers[e.value]?.label ?? '?'),
                   trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => c.setProductPref(e.key, null)),
                 ),
               const Divider(height: 32),

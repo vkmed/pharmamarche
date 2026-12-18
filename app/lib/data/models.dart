@@ -22,6 +22,10 @@ class Supplier {
   final bool active;
   const Supplier({required this.id, required this.name, required this.whatsapp, required this.city, required this.active});
 
+  /// The name kept in its own direction inside Arabic text («GKDIS PHARMA+»
+  /// did not become «+GKDIS PHARMA»).
+  String get label => '\u2068$name\u2069';
+
   factory Supplier.fromJson(Map<String, dynamic> j) => Supplier(
     id: j['id'] as String,
     name: j['name'] as String,

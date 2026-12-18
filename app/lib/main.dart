@@ -7,6 +7,7 @@ import 'data/models.dart';
 import 'data/repo.dart';
 import 'ui/home_page.dart';
 import 'ui/login_page.dart';
+import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,7 +17,7 @@ Future<void> main() async {
   runApp(const PharmaMarcheApp());
 }
 
-const brand = Color(0xFF0E7C66);
+const brand = AppColors.primary;
 
 class PharmaMarcheApp extends StatelessWidget {
   const PharmaMarcheApp({super.key});
@@ -29,11 +30,7 @@ class PharmaMarcheApp extends StatelessWidget {
       locale: const Locale('ar'),
       supportedLocales: const [Locale('ar'), Locale('fr')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: ThemeData(
-        colorSchemeSeed: brand,
-        useMaterial3: true,
-        inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
-      ),
+      theme: buildTheme(),
       home: Config.ready ? const AuthGate() : const Scaffold(body: Center(child: Text('لم تُضبط قاعدة البيانات بعد (SUPABASE_URL)'))),
     );
   }

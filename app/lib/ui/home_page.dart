@@ -39,7 +39,7 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final admin = widget.profile.isAdmin;
     final pages = [
-      CatalogPage(catalog: catalog, cart: cart),
+      CatalogPage(catalog: catalog, cart: cart, onDone: () => setState(() => _tab = 1)),
       CartPage(profile: widget.profile, catalog: catalog, cart: cart, onSent: () => setState(() => _tab = 2)),
       OrdersPage(profile: widget.profile, catalog: catalog, key: ValueKey(_tab == 2)),
       SettingsPage(profile: widget.profile, catalog: catalog),

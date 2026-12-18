@@ -201,7 +201,7 @@ class _UploadPageState extends State<UploadPage> {
               if (_filter == null || l.how == _filter) l,
           ];
     return Scaffold(
-      appBar: AppBar(title: Text('قائمة ${widget.supplier.name}')),
+      appBar: AppBar(title: Text('قائمة ${widget.supplier.label}')),
       body: _busy
           ? const Center(child: CircularProgressIndicator())
           : lines == null

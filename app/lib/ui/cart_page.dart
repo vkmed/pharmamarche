@@ -7,7 +7,9 @@ import '../data/models.dart';
 import '../data/repo.dart';
 import 'offer_sheet.dart';
 import 'send_page.dart';
+import 'theme.dart';
 
+/// The order: one panel per supplier, each line with its price and quantity.
 class CartPage extends StatefulWidget {
   final Profile profile;
   final Catalog catalog;
@@ -61,154 +63,158 @@ class _CartPageState extends State<CartPage> {
     if (mounted) setState(() => _busy = false);
   }
 
-  Future<void> _qty(CartLine l) async {
-    final c = TextEditingController(text: WhatsApp.qty(l.qty));
-    final v = await showDialog<double>(
+  Future<void> _clear() async {
+    final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('الكمية'),
-        content: TextField(controller: c, autofocus: true, keyboardType: const TextInputType.numberWithOptions(decimal: true)),
+        title: const Text('إفراغ الطلبية؟'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, double.tryParse(WhatsApp.westernDigits(c.text).replaceAll(',', '.'))),
-            child: const Text('حفظ'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('لا')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('نعم')),
         ],
       ),
     );
-    if (v != null) widget.cart.setQty(l.productId, v);
+    if (ok == true) widget.cart.clear();
   }
 
   @override
   Widget build(BuildContext context) {
     final cart = widget.cart;
     final catalog = widget.catalog;
-    final t = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
         title: const Text('الطلبية'),
         actions: [
           ListenableBuilder(
             listenable: cart,
-            builder: (context, _) => cart.isEmpty
-                ? const SizedBox()
-                : IconButton(
-                    tooltip: 'إفراغ',
-                    icon: const Icon(Icons.delete_sweep_outlined),
-                    onPressed: () async {
-                      final ok = await showDialog<bool>(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text('إفراغ الطلبية؟'),
-                          actions: [
-                            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('لا')),
-                            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('نعم')),
-                          ],
-                        ),
-                      );
-                      if (ok == true) cart.clear();
-                    },
-                  ),
+            builder: (context, _) =>
+                cart.isEmpty ? const SizedBox() : IconButton(tooltip: 'إفراغ', icon: const Icon(Icons.delete_sweep_outlined), onPressed: _clear),
           ),
         ],
       ),
       body: ListenableBuilder(
         listenable: cart,
         builder: (context, _) {
-          if (cart.isEmpty) return const Center(child: Text('الطلبية فارغة: أضف أدوية من قائمة الأدوية.'));
+          if (cart.isEmpty) {
+            return const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.shopping_cart_outlined, size: 56, color: AppColors.muted),
+                  SizedBox(height: 12),
+                  Text('الطلبية فارغة: أضف أدوية من قائمة الأدوية.', style: TextStyle(color: AppColors.muted)),
+                ],
+              ),
+            );
+          }
           final groups = cart.bySupplier().entries.toList()
             ..sort(
               (a, b) =>
-                  a.key == null ? 1 : (b.key == null ? -1 : (catalog.suppliers[a.key]?.name ?? '').compareTo(catalog.suppliers[b.key]?.name ?? '')),
+                  a.key == null ? 1 : (b.key == null ? -1 : (catalog.suppliers[a.key]?.label ?? '').compareTo(catalog.suppliers[b.key]?.label ?? '')),
             );
+          final suppliers = groups.where((g) => g.key != null).length;
           return Column(
             children: [
               Expanded(
                 child: ListView(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
                   children: [
-                    for (final g in groups) ...[
-                      Container(
-                        color: t.colorScheme.surfaceContainerHighest,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.store, size: 18),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                g.key == null ? 'غير متوفر' : (catalog.suppliers[g.key]?.name ?? '?'),
-                                style: const TextStyle(fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                            Text('${g.value.length} صنف'),
-                          ],
+                    for (final g in groups)
+                      Panel(
+                        icon: g.key == null ? Icons.report_gmailerrorred_rounded : Icons.storefront_rounded,
+                        title: g.key == null ? 'غير متوفر عند أي مورد' : (catalog.suppliers[g.key]?.label ?? '?'),
+                        trailing: Text(
+                          '${g.value.length} دواء · ${money(g.value.fold<double>(0, (t, l) => t + (cart.offerOf(l)?.price ?? 0) * l.qty))}',
+                          style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700),
                         ),
+                        children: [for (final l in g.value) _line(l)],
                       ),
-                      for (final l in g.value)
-                        Builder(
-                          builder: (context) {
-                            final o = cart.offerOf(l);
-                            final p = catalog.products[l.productId];
-                            final others = (catalog.offersOf[l.productId]?.length ?? 1) - 1;
-                            return Dismissible(
-                              key: ValueKey(l.productId),
-                              onDismissed: (_) => cart.setQty(l.productId, 0),
-                              background: Container(color: Colors.red.shade100),
-                              child: ListTile(
-                                title: Text(p?.name ?? '', textDirection: TextDirection.ltr, textAlign: TextAlign.right),
-                                subtitle: Text(
-                                  '${money(o?.price)} × ${WhatsApp.qty(l.qty)} = ${money((o?.price ?? 0) * l.qty)}'
-                                  '${others > 0 ? '  · تغيير المورد ($others)' : ''}',
-                                ),
-                                onTap: others > 0
-                                    ? () async {
-                                        final s = await pickSupplier(context, catalog, l.productId, current: o?.supplierId);
-                                        if (s != null) cart.setSupplier(l.productId, s);
-                                      }
-                                    : null,
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(onPressed: () => cart.add(l.productId, -1), icon: const Icon(Icons.remove_circle_outline)),
-                                    InkWell(
-                                      onTap: () => _qty(l),
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(4),
-                                        child: Text(WhatsApp.qty(l.qty), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                                      ),
-                                    ),
-                                    IconButton(onPressed: () => cart.add(l.productId), icon: const Icon(Icons.add_circle)),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                    ],
                   ],
                 ),
               ),
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'المجموع: ${money(cart.total)} أوقية\n${groups.where((g) => g.key != null).length} موردين',
-                          style: t.textTheme.titleMedium,
+              Container(
+                decoration: const BoxDecoration(
+                  color: AppColors.panel,
+                  border: Border(top: BorderSide(color: AppColors.border)),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 10, 14, 10),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.shopping_cart_rounded, color: AppColors.primary, size: 26),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            '${cart.count} دواء · ${money(cart.total)}\n$suppliers موردين',
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                          ),
                         ),
-                      ),
-                      FilledButton.icon(onPressed: _busy ? null : _confirm, icon: const Icon(Icons.check), label: const Text('تأكيد وإرسال')),
-                    ],
+                        FilledButton.icon(
+                          onPressed: _busy ? null : _confirm,
+                          icon: const Icon(Icons.send_rounded, size: 18),
+                          label: const Text('تأكيد وإرسال'),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _line(CartLine l) {
+    final cart = widget.cart;
+    final catalog = widget.catalog;
+    final o = cart.offerOf(l);
+    final p = catalog.products[l.productId];
+    final others = (catalog.offersOf[l.productId]?.length ?? 1) - 1;
+    return Dismissible(
+      key: ValueKey(l.productId),
+      onDismissed: (_) => cart.setQty(l.productId, 0),
+      background: Container(color: AppColors.danger.withValues(alpha: 0.12)),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.border)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ltr(p?.name ?? '', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
+            if (o != null && o.rawName != p?.name) ltr(o.rawName, style: const TextStyle(color: AppColors.muted, fontSize: 12.5), maxLines: 1),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 14,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('سعر المورد: ${money(o?.price)}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                Text('= ${money((o?.price ?? 0) * l.qty)}', style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                if (others > 0)
+                  InkWell(
+                    onTap: () async {
+                      final s = await pickSupplier(context, catalog, l.productId, current: o?.supplierId);
+                      if (s != null) cart.setSupplier(l.productId, s);
+                    },
+                    child: Text(
+                      'تغيير المورد ($others)',
+                      style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.w700, fontSize: 13),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: QtyStepper(value: l.qty, onChanged: (v) => cart.setQty(l.productId, v)),
+            ),
+          ],
+        ),
       ),
     );
   }

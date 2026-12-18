@@ -75,7 +75,7 @@ class _SendPageState extends State<SendPage> {
                       children: [
                         Expanded(
                           child: Text(
-                            g.supplierId == null ? 'غير متوفر عند أي مورد' : (widget.catalog.suppliers[g.supplierId]?.name ?? 'مورد محذوف'),
+                            g.supplierId == null ? 'غير متوفر عند أي مورد' : (widget.catalog.suppliers[g.supplierId]?.label ?? 'مورد محذوف'),
                             style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
                           ),
                         ),
