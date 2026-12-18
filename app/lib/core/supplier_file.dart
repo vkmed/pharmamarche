@@ -110,19 +110,69 @@ class SupplierFile {
 /// What a name says: its words, dose numbers, form, pack size.
 class _Sig {
   final List<String> words;
-  final Set<String> nums, pack, extra;
+  final Set<String> nums, pack, extra, vol;
   final String? form;
   final bool compound;
-  const _Sig(this.words, this.nums, this.form, this.extra, this.compound, this.pack);
+  const _Sig(this.words, this.nums, this.form, this.extra, this.compound, this.pack, this.vol);
 
+  /// Each pharmaceutical form and the ways the suppliers write it (owner
+  /// 2026-12-18: «ST = sachet, CP = comprimé, AB = ampoule, INJ = injection»).
   static const _forms = {
-    'liquid': {'SIROP', 'SP', 'SUSP', 'SUSPENSION', 'SOL', 'SOLUTION', 'BUV', 'SIR', 'SYR', 'SQR'},
-    'solid': {'CP', 'CPR', 'COMP', 'COMPRIME', 'COMPRIMES', 'TAB', 'GELULE', 'GELULES', 'GLE', 'CAPS', 'CAP', 'DRAGEE'},
-    'suppo': {'SUPPO', 'SUPOO', 'SUPP', 'SUP', 'SUPPOSITOIRE'},
-    'drops': {'GTT', 'GTTES', 'GOUTTE', 'GOUTTES', 'COLL', 'COLLYRE'},
-    'inj': {'INJ', 'INJECTABLE', 'AMP', 'AMPOULE', 'IV', 'IM'},
-    'topical': {'CREME', 'CREAM', 'POM', 'POMMADE'},
-    'sachet': {'SACH', 'SACHET', 'SACHETS'},
+    'liquid': {'SIROP', 'SIRP', 'SP', 'SUSP', 'SUSPENSION', 'SOL', 'SOLUTION', 'BUV', 'SIR', 'SYR', 'SQR', 'ELIXIR', 'EMULSION'},
+    'solid': {
+      'CP',
+      'CPR',
+      'CPS',
+      'COMP',
+      'COMPRIME',
+      'COMPRIMES',
+      'CPRS',
+      'TAB',
+      'TABS',
+      'TABLET',
+      'TABLETS',
+      'GELULE',
+      'GELULES',
+      'GLE',
+      'GLES',
+      'GELU',
+      'GELUL',
+      'CAPS',
+      'CAPSUL',
+      'CMP',
+      'CAPSULE',
+      'CAPSULES',
+      'CAP',
+      'DRAGEE',
+      'DRAGEES',
+      'LYOC',
+      'ORODISP',
+    },
+    'effervescent': {'EFF', 'EFFE', 'EFFERVESCENT', 'EFFERV'},
+    'suppo': {'SUPPO', 'SUPPOS', 'SUPOO', 'SUPP', 'SUP', 'SUPPOSITOIRE', 'SUPPOSITOIRES'},
+    'drops': {'GTT', 'GTTS', 'GTTE', 'GTTES', 'GOUTTE', 'GOUTTES', 'GOTTE', 'GOUTT', 'COLL', 'COLLYRE', 'COLLYR', 'COLLY'},
+    'inj': {'INJ', 'INJECTABLE', 'INJECT', 'AMP', 'AMPOULE', 'AMPOULES', 'AB', 'AMPS', 'IV', 'IM', 'SC', 'ING', 'PERF', 'PERFUSION'},
+    'topical': {'CREME', 'CREM', 'CREAM', 'CREAME', 'CR', 'POM', 'POMMADE', 'POMD', 'PDE', 'LOTION', 'BAUME', 'SAVON'},
+    // «GEL»: a gélule as often as a gel (owner's lists): either, never a syrup or an injection
+    'gel': {'GEL'},
+    'sachet': {'SACH', 'SACHET', 'SACHETS', 'SCHT', 'SCHTS', 'SCH', 'SCHET', 'ST', 'SAC', 'SACHT', 'SACHTS', 'STICK', 'STICKS'},
+    'spray': {'SPRAY', 'PULV', 'NASAL', 'AEROSOL', 'INHAL', 'INHALATEUR'},
+    'ovule': {'OVULE', 'OVULES', 'OVUL', 'OVIL', 'OV'},
+  };
+
+  /// The form in Arabic (the admin sees why two names differ).
+  static const formNames = {
+    'liquid': 'شراب',
+    'solid': 'حبوب',
+    'effervescent': 'فوار',
+    'suppo': 'تحاميل',
+    'drops': 'قطرات',
+    'inj': 'حقن',
+    'topical': 'مرهم/كريم',
+    'sachet': 'ساشيه',
+    'spray': 'بخاخ',
+    'ovule': 'بيوض',
+    'gel': 'جل/كبسولات',
   };
   static final _formOf = {
     for (final e in _forms.entries)
@@ -153,14 +203,12 @@ class _Sig {
     'CH',
     'AUR',
     'UK',
-    'EFF',
     'TUBE',
     'X',
     'KH',
     'TN',
     'ES',
     'MR',
-    'OV',
     'BE',
     'DK',
     'MED',
@@ -185,6 +233,15 @@ class _Sig {
     s = s.replaceAll(packRe, ' ');
     s = s.replaceAll(RegExp(r'\b\d{6,}\b'), ' ');
     s = s.replaceAllMapped(RegExp(r'(\d),(\d)'), (m) => '${m[1]}.${m[2]}');
+    // one dose written two ways: «1G» = «1000MG», «0.5 G» = «500 MG»
+    s = s.replaceAllMapped(RegExp(r'(\d+(?:\.\d+)?)\s*G(?:R|RAMMES?)?\b'), (m) {
+      final mg = double.parse(m[1]!) * 1000;
+      return '${mg == mg.roundToDouble() ? mg.toInt() : mg} MG';
+    });
+    // a volume (125ML, F/10ML) says which bottle, not which dose
+    final volRe = RegExp(r'(\d+(?:\.\d+)?)\s*ML\b');
+    final vol = {for (final m in volRe.allMatches(s)) m[1]!};
+    s = s.replaceAll(volRe, ' ');
     final toks = [for (final m in RegExp(r'[A-Z]+|\d+(?:\.\d+)?').allMatches(s)) m[0]!];
     String? form;
     for (final t in toks) {
@@ -207,8 +264,10 @@ class _Sig {
         for (final t in toks)
           if (_strength.contains(t)) t,
       },
-      RegExp(r'\d\s*/\s*\d').hasMatch(s),
+      // two doses together: «500/125», «1G/125MG», «500 MG/62.5 MG»
+      RegExp(r'\d\s*(?:MG|ML|MCG|UI|G|%)?\s*/\s*\d').hasMatch(s),
       pack,
+      vol,
     );
   }
 
@@ -251,6 +310,55 @@ class NameMatcher<T extends Named> {
     ].take(40).toList();
   }
 
+  /// Can [s] and [ms] be the same medicine? Same form, same strength word,
+  /// the same doses.
+  static bool _fits(_Sig s, _Sig ms) {
+    final shared = s.words.toSet().intersection(ms.words.toSet());
+    if (shared.isEmpty) return false;
+    // a dose on one side only: the other's name must be all in it («Amoxi SANDOZ» ≠ «AMOXI CLAV 500/125»)
+    if (s.nums.isNotEmpty && ms.nums.isEmpty && !ms.words.toSet().every(s.words.contains)) return false;
+    if (ms.nums.isNotEmpty && s.nums.isEmpty && !s.words.toSet().every(ms.words.contains)) return false;
+    if (shared.length == 1 && shared.first.length <= 4 && s.words.length > 1 && ms.words.length > 1) return false; // «ANTI …» alone
+    // one word in common and each its own other words («BANDE PLATRE» ≠ «BANDE GAZE»): the doses must say it
+    if (shared.length == 1 &&
+        s.words.length > 1 &&
+        ms.words.length > 1 &&
+        (s.nums.isEmpty || s.nums.length != ms.nums.length || !s.nums.every(ms.nums.contains)))
+      return false;
+    if (!_formsFit(s.form, ms.form)) return false; // injection ≠ sachet, syrup ≠ tablets
+    if (s.extra.length != ms.extra.length || !s.extra.every(ms.extra.contains)) return false; // FORTE / JUNIOR
+    if (s.nums.isNotEmpty && ms.nums.isNotEmpty) {
+      if (s.compound || ms.compound) {
+        if (s.nums.length != ms.nums.length || !s.nums.every(ms.nums.contains)) return false; // 1G/125MG needs both
+      } else if (!s.nums.any(ms.nums.contains)) {
+        return false;
+      }
+    }
+    if (s.vol.isNotEmpty && ms.vol.isNotEmpty && !s.vol.any(ms.vol.contains)) return false; // 20ML ≠ 50ML
+    if (s.pack.isNotEmpty && ms.pack.isNotEmpty && !s.pack.any(ms.pack.contains)) return false; // B/16 ≠ B/12
+    return true;
+  }
+
+  static bool _formsFit(String? a, String? b) {
+    if (a == null || b == null || a == b) return true;
+    const gelOk = {'solid', 'topical'};
+    if (a == 'gel') return gelOk.contains(b);
+    if (b == 'gel') return gelOk.contains(a);
+    return false;
+  }
+
+  /// [m] can be the medicine of [name] (the admin's list: these first).
+  bool fits(String name, T m) {
+    final ms = [
+      for (final e in _meds)
+        if (e.$1.id == m.id) e.$2,
+    ];
+    return ms.isNotEmpty && _fits(_Sig.of(name), ms.first);
+  }
+
+  /// The form of [name] in Arabic, or null when the name does not say it.
+  static String? formOf(String name) => _Sig.formNames[_Sig.of(name).form];
+
   /// The medicine of [name]: (it, or null with the possible ones).
   (T?, List<T>) match(String name) {
     final s = _Sig.of(name);
@@ -262,21 +370,12 @@ class NameMatcher<T extends Named> {
     }
     final scored = <(int, T)>[];
     for (final (m, ms) in cands.values) {
+      if (!_fits(s, ms)) continue;
       final shared = s.words.toSet().intersection(ms.words.toSet());
-      if (s.nums.isNotEmpty && ms.nums.isEmpty && !ms.words.toSet().every(s.words.contains)) continue; // «Amoxi SANDOZ» ≠ «AMOXI CLAV 500/125»
-      if (shared.length == 1 && shared.first.length <= 4 && s.words.length > 1 && ms.words.length > 1) continue; // «ANTI …» alone
-      if (s.form != null && ms.form != null && s.form != ms.form) continue; // syrup ≠ tablets
-      if (s.extra.length != ms.extra.length || !s.extra.every(ms.extra.contains)) continue; // FORTE / JUNIOR
-      if (s.nums.isNotEmpty && ms.nums.isNotEmpty) {
-        if (s.compound || ms.compound) {
-          if (s.nums.length != ms.nums.length || !s.nums.every(ms.nums.contains)) continue; // 10/5 needs both
-        } else if (!s.nums.any(ms.nums.contains)) {
-          continue;
-        }
-      }
       var score = shared.length * 2;
       if (s.nums.isNotEmpty && ms.nums.isNotEmpty) score += 3;
-      if (s.form != null && ms.form != null) score += 2;
+      if (s.form != null && ms.form != null) score += s.form == ms.form ? 2 : 0;
+      if ((s.form == null) != (ms.form == null)) score -= 2; // one says its form, the other does not
       if (s.pack.isNotEmpty && ms.pack.isNotEmpty) score += s.pack.any(ms.pack.contains) ? 4 : -3;
       if (s.nums.isNotEmpty != ms.nums.isNotEmpty) score -= 1;
       scored.add((score, m));

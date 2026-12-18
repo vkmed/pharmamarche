@@ -150,7 +150,7 @@ class _CatalogPageState extends State<CatalogPage> {
                   if (n > 1) ...[
                     const SizedBox(width: 8),
                     Text(
-                      '+${n - 1} موردين',
+                      n == 2 ? '+مورد آخر' : '+${n - 1} موردين',
                       style: const TextStyle(color: AppColors.primary, fontSize: 13, fontWeight: FontWeight.w700),
                     ),
                   ],

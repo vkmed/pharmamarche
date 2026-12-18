@@ -26,4 +26,54 @@ void main() {
     expect(m.match('Paracetamol sirop 120mg/5ml').$1?.id, '2');
     expect(m.match('IBUPROFENE 400MG').$1, isNull);
   });
+
+  test('the form and the doses decide (owner 2026-12-18: INJ is not a sachet)', () {
+    final m = NameMatcher<Product>(const [
+      Product('s', 'ACLAV 1G/125MG SCHT B/12'),
+      Product('s5', 'ACLAV 500 MG/62.5 MG SCHT B/12'),
+      Product('sy', 'ACLAV 100MG SIROP FL/60ML ENFANT'),
+      Product('mx', 'MOXACLAV FORTE SP 50ML'),
+      Product('p', 'PARACETAMOL 1G CP B/8'),
+      Product('a', 'ACUPAN 20MG AB B/5'),
+    ]);
+    // an injection is none of the sachets / syrups
+    expect(m.match('ACLAV 1G INJ B/1').$1, isNull);
+    expect(m.fits('ACLAV 1G INJ B/1', const Product('s', 'ACLAV 1G/125MG SCHT B/12')), isFalse);
+    // the same sachet written another way: ST, 1000MG
+    expect(m.match('ACLAV 1000MG/125MG ST B/12').$1?.id, 's');
+    expect(m.match('ACLAV 1G/125MG SACHET BT/12').$1?.id, 's');
+    // 1G = 1000MG
+    expect(m.match('PARACETAMOL 1000 MG COMPRIME B/8').$1?.id, 'p');
+    // AB = ampoule = injection
+    expect(m.match('ACUPAN 20MG INJ B/5').$1?.id, 'a');
+    expect(NameMatcher.formOf('ACLAV 1G INJ B/1'), 'حقن');
+    expect(NameMatcher.formOf('ACLAV 1G/125MG ST'), 'ساشيه');
+  });
+
+  test('the owner\'s lists: what is not the same medicine (CHIVA vs ESMV, 2026-12-18)', () {
+    bool same(String a, String b) => NameMatcher<Product>([Product('x', b)]).fits(a, Product('x', b));
+    expect(same('ALCOOL 90 COOPER 125 ML', 'ALCOOL 70 COOPER FL/125 ML'), isFalse);
+    expect(same('KETOCONAZOLE SAVON -EITOZOLE- 75GM', 'KETOCONAZOLE SACHETS B/8'), isFalse);
+    expect(same('KINAL CAFEINE+PARACETAMOL * B/180', 'KINAL IBU SUSP. 100MG FL/60ML'), isFalse);
+    expect(same('PARACETAMOL SP PAREMOL+SERINGUE F/100ML', 'PARACETAMOL 1G ING 100ML SWISS PARA'), isFalse);
+    expect(same('PROFENID INJ -KETOPROFEN - INJ IV B/10', 'PROFENID 50MG B/24 GEL FR'), isFalse);
+    expect(same('DICLOFENAC PDE GEL 50G SYNMEX', 'DICLOFENAC 50MG PL/10 DICLOLAB'), isFalse);
+    expect(same('DAFALGAN 500 MG CP SEC -3673047', 'DAFALGAN 500MG EFFE B/16'), isFalse);
+    expect(same('DOLIMEX MIGRAINE CP EFF B/16', 'DOLIMEX 1G CP EFF B/8'), isFalse);
+    expect(same('CEZED 5MG/10MG B/30 CP À CROQUER', 'CEZED 500MG/10MG CP A CROQUER B/30'), isFalse);
+    expect(same('LIDOCAINE 2% INJ 20ML -LIDONI', 'LIDOCAINE 2% INJ 50ML LINGOLAB'), isFalse);
+    expect(same('BANDE PLATRE 10*3.6 SUMBOW', 'BANDE GAZE 10 CM X 5M ZHEJIANG'), isFalse);
+    expect(same('NATUREX PASTILLES GINGEMBRE B/12', 'NATUREX PAST MENTHE B/12'), isFalse);
+    expect(same('OLIGOBS PROCREA.M+ B/30 SACH HOMME', 'OLIGOBS ALLAITEMENT B/60'), isFalse);
+    expect(same('SOCLAV 1000 MG B/16 SACHT', 'SOCLAV 1000 MG B/12 SACHT'), isFalse);
+    // and what is
+    expect(same('HALDOL 5MG B/30 CP', 'HALDOL 5MG COMP'), isTrue);
+    expect(same('MEDICLAV 1000/125MG SACHT B/12', 'MEDICLAV 1000MG/125 B/12 ST'), isTrue);
+    expect(same('GACET 100 MG (DOLIPRANE) ST B/10 SQUAR', 'GACET 100MG (DOLIPRANE) ST B/10 SQUAR'), isTrue);
+    expect(same('PREGA 25MG GÉLULE B/56', 'PREGA 25MG GEL B/56'), isTrue);
+    expect(same('ZAMOX 1000MG SCHT B/12', 'ZAMOX 1000 SCHT 1G B/12'), isTrue);
+    expect(same('IMODIUM 2MG COMP B/20', 'IMODIUM 2MG COMP'), isTrue);
+    expect(same('CALGIN INJ B/10-NOVALGIN', 'CALGIN 500MG/ML IM / IV INJ B/10 AMP* NOVALGIN'), isTrue);
+    expect(same('RHINATHIOL 5% SIROP 125ML AD FR', 'RHINATHIOL SIROP 125ML AD FR 5%'), isTrue);
+  });
 }

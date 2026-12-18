@@ -7,6 +7,7 @@ import '../../core/whatsapp.dart';
 import '../../data/catalog.dart';
 import '../../data/models.dart';
 import '../../data/repo.dart';
+import '../theme.dart';
 
 enum _How { linked, guessed, choose, fresh }
 
@@ -89,13 +90,51 @@ class _UploadPageState extends State<UploadPage> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, set) {
-          final found = [
-            ...l.choices,
-            for (final p in matcher.search(q.text))
-              if (!l.choices.contains(p)) p,
+          // what can be this line (same form, same doses) first, then the rest
+          final words = Catalog.fold(q.text).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+          final hits = words.isEmpty
+              ? const <Product>[]
+              : [
+                  for (final p in widget.catalog.products.values)
+                    if (words.every(Catalog.fold(p.name).contains)) p,
+                ];
+          final all = {...l.choices, ?l.product, ...hits}.toList();
+          final fit = [
+            for (final p in all)
+              if (matcher.fits(l.line.name, p)) p,
           ];
+          final other = [
+            for (final p in all)
+              if (!fit.contains(p)) p,
+          ]..sort((a, b) => a.name.compareTo(b.name));
+          final lineForm = NameMatcher.formOf(l.line.name);
+          Widget tile(Product p, bool ok) {
+            final n = widget.catalog.offersOf[p.id]?.length ?? 0;
+            final form = NameMatcher.formOf(p.name);
+            return ListTile(
+              dense: true,
+              title: Text(
+                p.name,
+                textDirection: TextDirection.ltr,
+                textAlign: TextAlign.right,
+                style: TextStyle(color: ok ? null : AppColors.muted, fontWeight: p == l.product ? FontWeight.w800 : null),
+              ),
+              subtitle: Text(
+                [?form, n == 0 ? 'لا مورد' : (n == 1 ? 'مورد واحد' : (n == 2 ? 'موردان' : '$n موردين')), if (!ok) 'شكل أو جرعة مختلفة'].join(' · '),
+                style: TextStyle(color: ok ? null : AppColors.orange),
+              ),
+              onTap: () => Navigator.pop(context, p),
+            );
+          }
+
           return AlertDialog(
-            title: Text(l.line.name, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 16)),
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l.line.name, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 16)),
+                if (lineForm != null) Text('الشكل: $lineForm', style: const TextStyle(fontSize: 13, color: AppColors.primary)),
+              ],
+            ),
             content: SizedBox(
               width: 420,
               height: 420,
@@ -115,13 +154,9 @@ class _UploadPageState extends State<UploadPage> {
                   Expanded(
                     child: ListView(
                       children: [
-                        for (final p in found)
-                          ListTile(
-                            dense: true,
-                            title: Text(p.name, textDirection: TextDirection.ltr, textAlign: TextAlign.right),
-                            subtitle: Text('${widget.catalog.offersOf[p.id]?.length ?? 0} موردين'),
-                            onTap: () => Navigator.pop(context, p),
-                          ),
+                        for (final p in fit) tile(p, true),
+                        if (other.isNotEmpty && fit.isNotEmpty) const Divider(),
+                        for (final p in other) tile(p, false),
                       ],
                     ),
                   ),
@@ -172,6 +207,8 @@ class _UploadPageState extends State<UploadPage> {
               'raw_name': l.line.name,
               'price': l.line.price,
               'product_id': l.product?.id,
+              // only what is sure is remembered for the next lists: not a guess
+              'remember': l.how != _How.guessed && l.how != _How.choose,
               if (l.product == null) 'new_name': l.line.name,
             },
       ]);
