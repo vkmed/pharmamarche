@@ -1,5 +1,5 @@
 # PharmaMarché for Android: an APK to install by hand (Actions → Android →
-# the run → Artifacts). Same repository variables as the iPhone build.
+# the run → Artifacts).
 name: Android
 
 on:
@@ -27,13 +27,8 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - name: Build the APK
-        env:
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
         run: |
-          [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ] || { echo "::error::variables SUPABASE_URL / SUPABASE_ANON_KEY are missing"; exit 1; }
-          flutter build apk --release --build-number=$(date -u +%y%m%d%H%M) \
-            --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+          flutter build apk --release --build-number=$(date -u +%y%m%d%H%M)
       - uses: actions/upload-artifact@v4
         with:
           name: PharmaMarche-apk

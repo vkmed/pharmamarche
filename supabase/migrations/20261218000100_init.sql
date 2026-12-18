@@ -119,7 +119,7 @@ create table public.product_prefs (
 -- ============================================================ orders
 create table public.orders (
   id uuid primary key default gen_random_uuid(),
-  pharmacy_id uuid not null default (select auth.uid()) references public.profiles on delete cascade,
+  pharmacy_id uuid not null default auth.uid() references public.profiles on delete cascade,
   created_at timestamptz not null default now()
 );
 create index on public.orders (pharmacy_id, created_at desc);
@@ -183,40 +183,40 @@ alter table public.product_prefs enable row level security;
 alter table public.orders enable row level security;
 alter table public.order_lines enable row level security;
 
-create policy "own or admin" on public.profiles for select to authenticated
+create policy "select own or admin" on public.profiles for select to authenticated
   using (id = (select auth.uid()) or (select public.is_admin()));
-create policy "own or admin" on public.profiles for update to authenticated
+create policy "update own or admin" on public.profiles for update to authenticated
   using (id = (select auth.uid()) or (select public.is_admin()));
 
 -- the catalogue: every approved account reads it, the admin writes it
-create policy "approved read" on public.suppliers for select to authenticated using ((select public.is_approved()));
-create policy "admin write" on public.suppliers for all to authenticated
+create policy "select approved read" on public.suppliers for select to authenticated using ((select public.is_approved()));
+create policy "all admin write" on public.suppliers for all to authenticated
   using ((select public.is_admin())) with check ((select public.is_admin()));
-create policy "approved read" on public.products for select to authenticated using ((select public.is_approved()));
-create policy "admin write" on public.products for all to authenticated
+create policy "select approved read" on public.products for select to authenticated using ((select public.is_approved()));
+create policy "all admin write" on public.products for all to authenticated
   using ((select public.is_admin())) with check ((select public.is_admin()));
-create policy "approved read" on public.price_lists for select to authenticated using ((select public.is_approved()));
-create policy "approved read" on public.offers for select to authenticated using ((select public.is_approved()));
-create policy "admin read" on public.name_links for select to authenticated using ((select public.is_admin()));
-create policy "admin write" on public.name_links for all to authenticated
+create policy "select approved read" on public.price_lists for select to authenticated using ((select public.is_approved()));
+create policy "select approved read" on public.offers for select to authenticated using ((select public.is_approved()));
+create policy "select admin read" on public.name_links for select to authenticated using ((select public.is_admin()));
+create policy "all admin write" on public.name_links for all to authenticated
   using ((select public.is_admin())) with check ((select public.is_admin()));
 
 -- a pharmacy's own choices and orders
-create policy "own" on public.supplier_prefs for all to authenticated
+create policy "all own" on public.supplier_prefs for all to authenticated
   using (pharmacy_id = (select auth.uid())) with check (pharmacy_id = (select auth.uid()));
-create policy "own" on public.product_prefs for all to authenticated
+create policy "all own" on public.product_prefs for all to authenticated
   using (pharmacy_id = (select auth.uid())) with check (pharmacy_id = (select auth.uid()));
-create policy "own or admin" on public.orders for select to authenticated
+create policy "select own or admin" on public.orders for select to authenticated
   using (pharmacy_id = (select auth.uid()) or (select public.is_admin()));
-create policy "own" on public.orders for insert to authenticated
+create policy "insert own" on public.orders for insert to authenticated
   with check (pharmacy_id = (select auth.uid()) and (select public.is_approved()));
-create policy "own" on public.orders for delete to authenticated using (pharmacy_id = (select auth.uid()));
-create policy "own or admin" on public.order_lines for select to authenticated
+create policy "delete own" on public.orders for delete to authenticated using (pharmacy_id = (select auth.uid()));
+create policy "select own or admin" on public.order_lines for select to authenticated
   using (exists (select 1 from public.orders o where o.id = order_id
                  and (o.pharmacy_id = (select auth.uid()) or (select public.is_admin()))));
-create policy "own" on public.order_lines for insert to authenticated
+create policy "insert own" on public.order_lines for insert to authenticated
   with check (exists (select 1 from public.orders o where o.id = order_id and o.pharmacy_id = (select auth.uid())));
-create policy "own" on public.order_lines for update to authenticated
+create policy "update own" on public.order_lines for update to authenticated
   using (exists (select 1 from public.orders o where o.id = order_id and o.pharmacy_id = (select auth.uid())));
 
 -- the new project does not expose tables by itself: only these
