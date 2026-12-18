@@ -1,0 +1,54 @@
+import '../core/supplier_file.dart' show Named;
+
+class Profile {
+  final String id, role, name, phone, city;
+  final bool approved;
+  const Profile({required this.id, required this.role, required this.name, required this.phone, required this.city, required this.approved});
+
+  bool get isAdmin => role == 'admin' && approved;
+
+  factory Profile.fromJson(Map<String, dynamic> j) => Profile(
+    id: j['id'] as String,
+    role: j['role'] as String? ?? 'pharmacy',
+    name: j['name'] as String? ?? '',
+    phone: j['phone'] as String? ?? '',
+    city: j['city'] as String? ?? '',
+    approved: j['approved'] as bool? ?? false,
+  );
+}
+
+class Supplier {
+  final String id, name, whatsapp, city;
+  final bool active;
+  const Supplier({required this.id, required this.name, required this.whatsapp, required this.city, required this.active});
+
+  factory Supplier.fromJson(Map<String, dynamic> j) => Supplier(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    whatsapp: j['whatsapp'] as String? ?? '',
+    city: j['city'] as String? ?? '',
+    active: j['active'] as bool? ?? true,
+  );
+}
+
+class Product implements Named {
+  @override
+  final String id;
+  @override
+  final String name;
+  const Product(this.id, this.name);
+}
+
+/// A supplier has this medicine at this price (its last list).
+class Offer {
+  final String supplierId, productId, rawName;
+  final double? price;
+  const Offer(this.supplierId, this.productId, this.rawName, this.price);
+}
+
+class PriceList {
+  final String supplierId, fileName;
+  final int lineCount;
+  final DateTime uploadedAt;
+  const PriceList(this.supplierId, this.fileName, this.lineCount, this.uploadedAt);
+}

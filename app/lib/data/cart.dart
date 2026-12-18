@@ -1,0 +1,73 @@
+import 'package:flutter/foundation.dart';
+
+import 'catalog.dart';
+import 'models.dart';
+
+class CartLine {
+  final String productId;
+  double qty;
+  String? supplierId; // chosen by hand for this order only (null: the rule)
+  CartLine(this.productId, this.qty);
+}
+
+/// The order being made: medicines and quantities; each goes to the supplier
+/// the rule (or the pharmacist) chose.
+class Cart extends ChangeNotifier {
+  final Catalog catalog;
+  final Map<String, CartLine> lines = {};
+  Cart(this.catalog) {
+    catalog.addListener(notifyListeners);
+  }
+
+  double qtyOf(String productId) => lines[productId]?.qty ?? 0;
+  int get count => lines.length;
+  bool get isEmpty => lines.isEmpty;
+
+  void add(String productId, [double by = 1]) {
+    final l = lines.putIfAbsent(productId, () => CartLine(productId, 0));
+    l.qty += by;
+    if (l.qty <= 0) lines.remove(productId);
+    notifyListeners();
+  }
+
+  void setQty(String productId, double qty) {
+    if (qty <= 0) {
+      lines.remove(productId);
+    } else {
+      lines.putIfAbsent(productId, () => CartLine(productId, 0)).qty = qty;
+    }
+    notifyListeners();
+  }
+
+  void setSupplier(String productId, String? supplierId) {
+    lines[productId]?.supplierId = supplierId;
+    notifyListeners();
+  }
+
+  void clear() {
+    lines.clear();
+    notifyListeners();
+  }
+
+  Offer? offerOf(CartLine l) => (l.supplierId == null ? null : catalog.offer(l.productId, l.supplierId!)) ?? catalog.choose(l.productId);
+
+  /// The lines by supplier (null: no supplier has it any more).
+  Map<String?, List<CartLine>> bySupplier() {
+    final out = <String?, List<CartLine>>{};
+    for (final l in lines.values) {
+      out.putIfAbsent(offerOf(l)?.supplierId, () => []).add(l);
+    }
+    for (final v in out.values) {
+      v.sort((a, b) => (catalog.products[a.productId]?.name ?? '').compareTo(catalog.products[b.productId]?.name ?? ''));
+    }
+    return out;
+  }
+
+  double get total {
+    var t = 0.0;
+    for (final l in lines.values) {
+      t += (offerOf(l)?.price ?? 0) * l.qty;
+    }
+    return t;
+  }
+}

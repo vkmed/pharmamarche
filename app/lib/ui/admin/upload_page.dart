@@ -1,0 +1,295 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+import '../../core/supplier_file.dart';
+import '../../core/whatsapp.dart';
+import '../../data/catalog.dart';
+import '../../data/models.dart';
+import '../../data/repo.dart';
+
+enum _How { linked, guessed, choose, fresh }
+
+/// One line of the list and the medicine it is (or a new one).
+class _Line {
+  final SupplierLine line;
+  final String key;
+  Product? product;
+  List<Product> choices;
+  _How how;
+  bool keep = true;
+  _Line(this.line, this.key, this.product, this.choices, this.how);
+}
+
+List<SupplierLine> _read(Uint8List bytes) => SupplierFile.readPdf(bytes);
+
+/// A supplier's list (PDF): read, each line matched to the catalogue's
+/// medicine (its name remembered from the last lists, or guessed), checked by
+/// the admin, then published: the supplier's offers become this list.
+class UploadPage extends StatefulWidget {
+  final Catalog catalog;
+  final Supplier supplier;
+  const UploadPage({super.key, required this.catalog, required this.supplier});
+
+  @override
+  State<UploadPage> createState() => _UploadPageState();
+}
+
+class _UploadPageState extends State<UploadPage> {
+  String? _file, _err;
+  List<_Line>? _lines;
+  bool _busy = false;
+  _How? _filter;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _pick());
+  }
+
+  Future<void> _pick() async {
+    final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['pdf']);
+    if (r.isEmpty) return;
+    final f = r.single;
+    setState(() {
+      _busy = true;
+      _err = null;
+      _file = f.name;
+    });
+    try {
+      final lines = await compute(_read, await f.readAsBytes());
+      if (lines.isEmpty) throw 'لم أجد أسطرًا بأسعار في هذا الملف (هل هو صورة ممسوحة؟)';
+      final links = await Repo.nameLinks(widget.supplier.id);
+      final products = widget.catalog.products;
+      final matcher = NameMatcher<Product>(products.values.toList());
+      final out = <_Line>[];
+      final seen = <String>{};
+      for (final l in lines) {
+        final k = SupplierFile.key(l.name);
+        if (!seen.add(k)) continue; // the same line twice
+        final linked = products[links[k]];
+        if (linked != null) {
+          out.add(_Line(l, k, linked, const [], _How.linked));
+          continue;
+        }
+        final (m, choices) = matcher.match(l.name);
+        out.add(_Line(l, k, m, choices, m != null ? _How.guessed : (choices.isNotEmpty ? _How.choose : _How.fresh)));
+      }
+      setState(() => _lines = out);
+    } catch (e) {
+      setState(() => _err = '$e');
+    }
+    setState(() => _busy = false);
+  }
+
+  Future<void> _change(_Line l) async {
+    final q = TextEditingController(text: l.line.name.split(' ').first);
+    final matcher = NameMatcher<Product>(widget.catalog.products.values.toList());
+    final picked = await showDialog<Object>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, set) {
+          final found = [
+            ...l.choices,
+            for (final p in matcher.search(q.text))
+              if (!l.choices.contains(p)) p,
+          ];
+          return AlertDialog(
+            title: Text(l.line.name, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 16)),
+            content: SizedBox(
+              width: 420,
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    controller: q,
+                    onChanged: (_) => set(() {}),
+                    decoration: const InputDecoration(prefixIcon: Icon(Icons.search), isDense: true),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.fiber_new),
+                    title: const Text('دواء جديد (غير موجود في الكتالوج)'),
+                    onTap: () => Navigator.pop(context, 'new'),
+                  ),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        for (final p in found)
+                          ListTile(
+                            dense: true,
+                            title: Text(p.name, textDirection: TextDirection.ltr, textAlign: TextAlign.right),
+                            subtitle: Text('${widget.catalog.offersOf[p.id]?.length ?? 0} موردين'),
+                            onTap: () => Navigator.pop(context, p),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (picked == null) return;
+    setState(() {
+      if (picked is Product) {
+        l.product = picked;
+        l.how = _How.linked;
+      } else {
+        l.product = null;
+        l.how = _How.fresh;
+        l.choices = const [];
+      }
+    });
+  }
+
+  Future<void> _publish() async {
+    final lines = _lines!;
+    final undecided = lines.where((l) => l.keep && l.how == _How.choose).length;
+    if (undecided > 0) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('أسطر لم تُحسم'),
+          content: Text('$undecided سطرًا لها عدة احتمالات. ستُضاف كأدوية جديدة إن نشرت الآن.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('رجوع')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('نشر')),
+          ],
+        ),
+      );
+      if (go != true) return;
+    }
+    setState(() => _busy = true);
+    try {
+      await Repo.publish(widget.supplier.id, _file ?? '', [
+        for (final l in lines)
+          if (l.keep)
+            {
+              'raw_key': l.key,
+              'raw_name': l.line.name,
+              'price': l.line.price,
+              'product_id': l.product?.id,
+              if (l.product == null) 'new_name': l.line.name,
+            },
+      ]);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      setState(() {
+        _busy = false;
+        _err = 'تعذّر النشر: $e';
+      });
+    }
+  }
+
+  static const _label = {
+    _How.linked: ('مربوط', Colors.green),
+    _How.guessed: ('مطابقة تلقائية', Colors.blue),
+    _How.choose: ('عدة احتمالات', Colors.orange),
+    _How.fresh: ('دواء جديد', Colors.purple),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = _lines;
+    final shown = lines == null
+        ? const <_Line>[]
+        : [
+            for (final l in lines)
+              if (_filter == null || l.how == _filter) l,
+          ];
+    return Scaffold(
+      appBar: AppBar(title: Text('قائمة ${widget.supplier.name}')),
+      body: _busy
+          ? const Center(child: CircularProgressIndicator())
+          : lines == null
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_err != null)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(_err!, textAlign: TextAlign.center),
+                    ),
+                  FilledButton.icon(onPressed: _pick, icon: const Icon(Icons.picture_as_pdf), label: const Text('اختر ملف PDF')),
+                ],
+              ),
+            )
+          : Column(
+              children: [
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.all(8),
+                  child: Row(
+                    children: [
+                      ChoiceChip(label: Text('الكل ${lines.length}'), selected: _filter == null, onSelected: (_) => setState(() => _filter = null)),
+                      for (final h in _How.values)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(start: 6),
+                          child: ChoiceChip(
+                            label: Text('${_label[h]!.$1} ${lines.where((l) => l.how == h).length}'),
+                            selected: _filter == h,
+                            onSelected: (_) => setState(() => _filter = h),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (_err != null) Text(_err!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                Expanded(
+                  child: ListView.separated(
+                    itemCount: shown.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, i) {
+                      final l = shown[i];
+                      final (label, color) = _label[l.how]!;
+                      return ListTile(
+                        leading: Checkbox(value: l.keep, onChanged: (v) => setState(() => l.keep = v ?? true)),
+                        title: Text(
+                          l.line.name,
+                          textDirection: TextDirection.ltr,
+                          textAlign: TextAlign.right,
+                          style: TextStyle(decoration: l.keep ? null : TextDecoration.lineThrough),
+                        ),
+                        subtitle: Text(
+                          l.product != null
+                              ? '→ ${l.product!.name}'
+                              : (l.how == _How.choose ? '${l.choices.length} احتمالات: اضغط للاختيار' : 'سيُضاف للكتالوج'),
+                          textDirection: l.product != null ? TextDirection.ltr : null,
+                          textAlign: TextAlign.right,
+                        ),
+                        trailing: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(money(l.line.price), style: const TextStyle(fontWeight: FontWeight.bold)),
+                            Text(label, style: TextStyle(fontSize: 11, color: color)),
+                          ],
+                        ),
+                        onTap: () => _change(l),
+                      );
+                    },
+                  ),
+                ),
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text('${lines.where((l) => l.keep).length} صنف — $_file', maxLines: 2, overflow: TextOverflow.ellipsis)),
+                        OutlinedButton(onPressed: _pick, child: const Text('ملف آخر')),
+                        const SizedBox(width: 8),
+                        FilledButton.icon(onPressed: _publish, icon: const Icon(Icons.publish), label: const Text('نشر')),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}

@@ -1,0 +1,297 @@
+import 'dart:typed_data';
+
+import 'pdf_text.dart';
+
+/// A supplier's price list (PDF) read line by line: a name and its price.
+/// The same reader as CAPHA's «ملف مورد».
+class SupplierLine {
+  final String name;
+  final double? price;
+  const SupplierLine(this.name, this.price);
+}
+
+class SupplierFile {
+  static final _skip = RegExp(
+    r'^(d[ée]signation|prix|tél|tel\b|whatsapp|page\b|p a g e|arrivage|facturation|edit[ée]|total|listing|bp\s*:|e-mail|commandes|codes|bankily|masri|sedad|bimbank|stock|disponible)',
+    caseSensitive: false,
+  );
+
+  /// A price alone in its cell: «737», «83,2», «25,36», «1.250,50», «3 600.00».
+  static final _priceOnly = RegExp(r'^\d{1,3}(?:\.\d{3})+(?:,\d{1,3})?$|^\d{1,3}(?: \d{3})+(?:[.,]\d{1,3})?$|^\d{1,7}(?:[.,]\d{1,3})?$');
+
+  /// A price at the end of a cell, not a dose or a pack («10MG», «B/30»,
+  /// «5*4.5», «0.25 MG» stay in the name).
+  static final _priceAtEnd = RegExp(r'^(.*[A-Za-z)*\-.+%].*?)\s+(\d{1,7}(?:[.,]\d{1,3})?)$');
+
+  /// Inside one cell, «… 243.16 CEFOTAXIME …»: a price with two decimals
+  /// then a new name (not a dose: «0.25 CP», «2.50 %»).
+  static final _inner = RegExp(
+    r'(^|\s)(\d{1,7}[.,]\d{2})\s+(?!(?:MG|ML|G|MCG|UI|CP|CPR|COMP|SP|GTT|SUPPO|INJ|AMP|IU|%)\b|%)(?=[A-Za-z(])',
+    caseSensitive: false,
+  );
+
+  static double? _num(String t) {
+    var v = t.replaceAll(' ', '');
+    // «1.250,50» / «1.250» (thousands) but «12.50» (decimals)
+    if (RegExp(r'^\d{1,3}(\.\d{3})+(,\d+)?$').hasMatch(v) && (v.contains(',') || v.length > 5)) v = v.replaceAll('.', '');
+    return double.tryParse(v.replaceAll(',', '.'));
+  }
+
+  /// The lines of the list. The suppliers write them in many ways: a price
+  /// in its own column or after the name, whole («737») or with decimals
+  /// («83,2», «25,36»), two columns on one line, a name on two lines.
+  static List<SupplierLine> read(List<List<String>> pages) {
+    final out = <SupplierLine>[];
+    for (final lines in pages) {
+      var pending = ''; // a name waiting for its price
+      for (final l in lines) {
+        // the marks around a price or a name («++», «+», «..», «*», «-») say nothing
+        final cells = [
+          for (final c0 in l.split(RegExp(r'\s{3,}')))
+            for (final c in c0.replaceAllMapped(_inner, (m) => '${m[1]}${m[2]}\u0001').split('\u0001'))
+              if (c.replaceAll(RegExp(r'^[\s+.*\-]+|[\s+.*\-]+$'), '') case final t when t.isNotEmpty) t,
+        ];
+        for (var k = 0; k < cells.length; k++) {
+          final c = cells[k];
+          if (_priceOnly.hasMatch(c)) {
+            if (pending.isNotEmpty) _add(out, pending, c);
+            pending = '';
+            continue;
+          }
+          if (_skip.hasMatch(c) || !RegExp('[A-Za-z]{2}').hasMatch(c)) {
+            // a heading, a phone line… («125 ML» goes on with the name above)
+            if (pending.isNotEmpty && RegExp(r'^\d').hasMatch(c) && !RegExp('[:@]').hasMatch(c)) {
+              pending = '$pending $c';
+            } else if (RegExp('[A-Za-z]').hasMatch(c) || c.contains(':')) {
+              pending = '';
+            }
+            continue;
+          }
+          final nextIsPrice = k + 1 < cells.length && _priceOnly.hasMatch(cells[k + 1]);
+          final m = nextIsPrice ? null : _priceAtEnd.firstMatch(c);
+          final name = m == null ? c : m[1]!.trim();
+          // the name goes on from the cell (or line) before: «… POMD   VOLDA 25,36», «… 10 %» / «125 ML»
+          final joined = pending.isNotEmpty && (k > 0 || RegExp(r'^[\da-z(]').hasMatch(name)) ? '$pending $name' : name;
+          if (m != null) {
+            _add(out, joined, m[2]!);
+            pending = '';
+          } else {
+            pending = joined;
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  static void _add(List<SupplierLine> out, String name, String priceText) {
+    final n = name.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final p = _num(priceText);
+    if (p == null || p <= 0 || p >= 1000000) return;
+    if (n.length < 3 || !RegExp('[A-Za-z]{2}').hasMatch(n) || _skip.hasMatch(n) || RegExp('[@:°]').hasMatch(n)) return;
+    // a date or a price level, not a medicine
+    if (RegExp(
+          r'\b(JANVIER|F[EÉ]VRIER|MARS|AVRIL|MAI|JUIN|JUILLET|AO[UÛ]T|SEPTEMBRE|OCTOBRE|NOVEMBRE|D[EÉ]CEMBRE|PALIER)\b',
+          caseSensitive: false,
+        ).hasMatch(n) &&
+        n.split(' ').length <= 3) {
+      return;
+    }
+    out.add(SupplierLine(n, p));
+  }
+
+  static List<SupplierLine> readPdf(List<int> bytes) => read(PdfText.pages(bytes is Uint8List ? bytes : Uint8List.fromList(bytes)));
+
+  static String key(String name) => name.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]+'), ' ').trim();
+}
+
+// ===================================================================== matching
+
+/// What a name says: its words, dose numbers, form, pack size.
+class _Sig {
+  final List<String> words;
+  final Set<String> nums, pack, extra;
+  final String? form;
+  final bool compound;
+  const _Sig(this.words, this.nums, this.form, this.extra, this.compound, this.pack);
+
+  static const _forms = {
+    'liquid': {'SIROP', 'SP', 'SUSP', 'SUSPENSION', 'SOL', 'SOLUTION', 'BUV', 'SIR', 'SYR', 'SQR'},
+    'solid': {'CP', 'CPR', 'COMP', 'COMPRIME', 'COMPRIMES', 'TAB', 'GELULE', 'GELULES', 'GLE', 'CAPS', 'CAP', 'DRAGEE'},
+    'suppo': {'SUPPO', 'SUPOO', 'SUPP', 'SUP', 'SUPPOSITOIRE'},
+    'drops': {'GTT', 'GTTES', 'GOUTTE', 'GOUTTES', 'COLL', 'COLLYRE'},
+    'inj': {'INJ', 'INJECTABLE', 'AMP', 'AMPOULE', 'IV', 'IM'},
+    'topical': {'CREME', 'CREAM', 'POM', 'POMMADE'},
+    'sachet': {'SACH', 'SACHET', 'SACHETS'},
+  };
+  static final _formOf = {
+    for (final e in _forms.entries)
+      for (final w in e.value) w: e.key,
+  };
+  static const _strength = {'FORTE', 'FORT', 'JUNIOR', 'ADULTE', 'ENFANT', 'NOURRISSON', 'PLUS'};
+  static final _noise = {
+    'FR',
+    'B',
+    'BT',
+    'BTE',
+    'MG',
+    'ML',
+    'G',
+    'FL',
+    'PL',
+    'PQ',
+    'BD',
+    'JO',
+    'PT',
+    'DE',
+    'LA',
+    'LE',
+    'ET',
+    'EN',
+    'AU',
+    'IND',
+    'CH',
+    'AUR',
+    'UK',
+    'EFF',
+    'TUBE',
+    'X',
+    'KH',
+    'TN',
+    'ES',
+    'MR',
+    'OV',
+    'BE',
+    'DK',
+    'MED',
+    'BLISS',
+    'BOITE',
+    'FLACON',
+    'UNITE',
+    'MCG',
+    'UI',
+    'L',
+    'MM',
+    ..._strength,
+    for (final f in _forms.values) ...f,
+  };
+
+  factory _Sig.of(String name) {
+    var s = name.toUpperCase();
+    s = s.replaceAll(RegExp(r'<[^>]*>|\([^)]*\)'), ' ');
+    // box counts: B/30, BT 15, PL 10 (not «B 10/5», a dose)
+    final packRe = RegExp(r'\b(?:B\s*/|BTE?\s*/?|PL\s*/?|PQ\s*/?)\s*(\d+)\b(?!\s*/\s*\d)');
+    final pack = {for (final m in packRe.allMatches(s)) m[1]!};
+    s = s.replaceAll(packRe, ' ');
+    s = s.replaceAll(RegExp(r'\b\d{6,}\b'), ' ');
+    s = s.replaceAllMapped(RegExp(r'(\d),(\d)'), (m) => '${m[1]}.${m[2]}');
+    final toks = [for (final m in RegExp(r'[A-Z]+|\d+(?:\.\d+)?').allMatches(s)) m[0]!];
+    String? form;
+    for (final t in toks) {
+      if (_formOf[t] != null) {
+        form = _formOf[t];
+        break;
+      }
+    }
+    return _Sig(
+      [
+        for (final t in toks)
+          if (!_isNum(t) && !_noise.contains(t) && t.length > 1) t,
+      ],
+      {
+        for (final t in toks)
+          if (_isNum(t)) t,
+      },
+      form,
+      {
+        for (final t in toks)
+          if (_strength.contains(t)) t,
+      },
+      RegExp(r'\d\s*/\s*\d').hasMatch(s),
+      pack,
+    );
+  }
+
+  static bool _isNum(String t) => t.codeUnitAt(0) >= 0x30 && t.codeUnitAt(0) <= 0x39;
+
+  Set<String> get keys => {if (words.isNotEmpty) words.first, if (words.length > 1) words[0] + words[1]};
+}
+
+/// Anything with an id and a name (a medicine of the catalogue).
+abstract class Named {
+  String get id;
+  String get name;
+}
+
+class NameMatcher<T extends Named> {
+  final List<(T, _Sig)> _meds;
+  final Map<String, List<(T, _Sig)>> _index = {};
+
+  NameMatcher(List<T> meds) : _meds = [for (final m in meds) (m, _Sig.of(m.name))] {
+    for (final e in _meds) {
+      for (final k in e.$2.keys) {
+        _index.putIfAbsent(k, () => []).add(e);
+      }
+    }
+  }
+
+  T? byId(String id) {
+    for (final e in _meds) {
+      if (e.$1.id == id) return e.$1;
+    }
+    return null;
+  }
+
+  List<T> search(String q) {
+    final t = q.trim().toLowerCase();
+    if (t.isEmpty) return const [];
+    return [
+      for (final e in _meds)
+        if (e.$1.name.toLowerCase().contains(t)) e.$1,
+    ].take(40).toList();
+  }
+
+  /// The medicine of [name]: (it, or null with the possible ones).
+  (T?, List<T>) match(String name) {
+    final s = _Sig.of(name);
+    final cands = <String, (T, _Sig)>{};
+    for (final k in s.keys) {
+      for (final e in _index[k] ?? <(T, _Sig)>[]) {
+        cands[e.$1.id] = e;
+      }
+    }
+    final scored = <(int, T)>[];
+    for (final (m, ms) in cands.values) {
+      final shared = s.words.toSet().intersection(ms.words.toSet());
+      if (s.nums.isNotEmpty && ms.nums.isEmpty && !ms.words.toSet().every(s.words.contains)) continue; // «Amoxi SANDOZ» ≠ «AMOXI CLAV 500/125»
+      if (shared.length == 1 && shared.first.length <= 4 && s.words.length > 1 && ms.words.length > 1) continue; // «ANTI …» alone
+      if (s.form != null && ms.form != null && s.form != ms.form) continue; // syrup ≠ tablets
+      if (s.extra.length != ms.extra.length || !s.extra.every(ms.extra.contains)) continue; // FORTE / JUNIOR
+      if (s.nums.isNotEmpty && ms.nums.isNotEmpty) {
+        if (s.compound || ms.compound) {
+          if (s.nums.length != ms.nums.length || !s.nums.every(ms.nums.contains)) continue; // 10/5 needs both
+        } else if (!s.nums.any(ms.nums.contains)) {
+          continue;
+        }
+      }
+      var score = shared.length * 2;
+      if (s.nums.isNotEmpty && ms.nums.isNotEmpty) score += 3;
+      if (s.form != null && ms.form != null) score += 2;
+      if (s.pack.isNotEmpty && ms.pack.isNotEmpty) score += s.pack.any(ms.pack.contains) ? 4 : -3;
+      if (s.nums.isNotEmpty != ms.nums.isNotEmpty) score -= 1;
+      scored.add((score, m));
+    }
+    if (scored.isEmpty) return (null, const []);
+    scored.sort((a, b) => b.$1.compareTo(a.$1));
+    if (scored.length > 1 && scored[0].$1 == scored[1].$1) {
+      return (
+        null,
+        [
+          for (final e in scored.take(4))
+            if (e.$1 == scored[0].$1) e.$2,
+        ],
+      );
+    }
+    return (scored.first.$2, const []);
+  }
+}

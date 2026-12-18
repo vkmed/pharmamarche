@@ -1,0 +1,107 @@
+# PharmaMarché on iPhone through TestFlight. GitHub's Mac builds it, the App
+# Store Connect key (GitHub secrets, entered by the owner, never in a chat)
+# signs it in Apple's cloud. Run it: Actions → iOS TestFlight → Run workflow.
+# The database's address and public key are repository VARIABLES
+# (Settings → Secrets and variables → Actions → Variables):
+# SUPABASE_URL, SUPABASE_ANON_KEY.
+name: iOS TestFlight
+
+on:
+  workflow_dispatch:
+
+jobs:
+  testflight:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The secrets and variables are there
+        run: |
+          for v in ASC_KEY_ID ASC_ISSUER_ID APPLE_TEAM_ID; do
+            [ -n "${!v}" ] || { echo "::error::secret $v is missing (GitHub → Settings → Secrets and variables → Actions)"; exit 1; }
+          done
+          [ "${{ secrets.ASC_KEY_P8 != '' }}" = "true" ] || { echo "::error::secret ASC_KEY_P8 is missing"; exit 1; }
+          for v in SUPABASE_URL SUPABASE_ANON_KEY; do
+            [ -n "${!v}" ] || { echo "::error::variable $v is missing (Settings → Secrets and variables → Actions → Variables)"; exit 1; }
+          done
+
+      # Apple takes only apps built with its newest Xcode
+      - name: Newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: The App Store Connect key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
+          grep -q "BEGIN PRIVATE KEY" ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8 || { echo "::error::ASC_KEY_P8 must be the whole .p8 file, BEGIN and END lines included"; exit 1; }
+
+      - name: Build the archive (signed later, in the export)
+        run: |
+          flutter build ipa --release --no-codesign --build-number=$(date -u +%y%m%d%H%M) \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+          ls build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app >/dev/null
+
+      - name: Sign for the App Store (Apple's cloud signing)
+        run: |
+          cat > /tmp/export.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>destination</key><string>export</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath build/ios/archive/Runner.xcarchive \
+            -exportPath build/ios/export \
+            -exportOptionsPlist /tmp/export.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8 \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          ls -la build/ios/export
+
+      - name: Send to TestFlight
+        run: |
+          IPA=$(ls build/ios/export/*.ipa | head -1)
+          rm -rf /tmp/ipa && mkdir /tmp/ipa && unzip -q "$IPA" -d /tmp/ipa
+          codesign --verify --deep --strict --verbose=2 /tmp/ipa/Payload/*.app
+          # altool can say «UPLOAD FAILED» and still end well: the words decide
+          xcrun altool --upload-app --type ios --file "$IPA" \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee /tmp/upload.log
+          if grep -qiE "UPLOAD FAILED|Failed to upload|ERROR:" /tmp/upload.log; then
+            grep -E "^[[:space:]]*detail :" /tmp/upload.log | sed -E 's/^[[:space:]]*detail : //' | cut -c1-400 | sort -u | head -10 |
+              while IFS= read -r l; do echo "::error title=Apple::$l"; done
+            echo "::error::Apple refused the upload"; exit 1
+          fi
+
+      - name: Forget the key
+        if: always()
+        run: rm -rf ~/.appstoreconnect
