@@ -4,6 +4,7 @@ import '../core/whatsapp.dart';
 import '../data/cart.dart';
 import '../data/catalog.dart';
 import '../data/models.dart';
+import '../data/outbox.dart';
 import 'offer_sheet.dart';
 import 'theme.dart';
 
@@ -60,6 +61,35 @@ class _CatalogPageState extends State<CatalogPage> {
 
   /// New lists since the last look (suggestion 7) and cheaper prices for what
   /// was ordered before (suggestion 1).
+  /// Without the internet: the phone's copy, and how old it is.
+  Widget _offline() {
+    final c = widget.catalog;
+    if (!c.offline) return const SizedBox();
+    final at = c.fetchedAt;
+    final when = at == null ? '' : ' · آخر تحديث ${at.day}/${at.month} ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+    return ValueListenableBuilder<int>(
+      valueListenable: Outbox.waiting,
+      builder: (context, n, _) => Container(
+        margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(color: AppColors.orange.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(14)),
+        child: Row(
+          children: [
+            const Icon(Icons.cloud_off_rounded, color: AppColors.orange),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'بدون إنترنت: الأسعار المحفوظة على الهاتف$when${n > 0 ? '\n$n عملية تنتظر الاتصال' : ''}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            TextButton(onPressed: c.load, child: const Text('إعادة')),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _alerts() {
     final catalog = widget.catalog;
     final fresh = catalog.freshLists;
@@ -270,6 +300,7 @@ class _CatalogPageState extends State<CatalogPage> {
                           ),
                         ),
                       ),
+                      SliverToBoxAdapter(child: _offline()),
                       SliverToBoxAdapter(child: _filters()),
                       SliverToBoxAdapter(child: _alerts()),
                       SliverPadding(

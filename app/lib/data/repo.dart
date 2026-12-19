@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../core/store.dart';
 import 'models.dart';
+import 'outbox.dart';
 
 SupabaseClient get _db => Supabase.instance.client;
 
@@ -8,11 +12,39 @@ SupabaseClient get _db => Supabase.instance.client;
 class Repo {
   static String? get uid => _db.auth.currentUser?.id;
 
+  /// The account; an approved one kept on the phone opens the app at once
+  /// (the server's is kept for the next time); without the internet, the kept one.
   static Future<Profile?> profile() async {
     final id = uid;
     if (id == null) return null;
-    final r = await _db.from('profiles').select().eq('id', id).maybeSingle();
-    return r == null ? null : Profile.fromJson(r);
+    final kept = await Store.read('profile-$id');
+    if (kept is Map<String, dynamic> && kept['approved'] == true) {
+      unawaited(_db.from('profiles').select().eq('id', id).maybeSingle().then((r) => Store.write('profile-$id', r)).catchError((_) {}));
+      return Profile.fromJson(kept);
+    }
+    try {
+      final r = await _db.from('profiles').select().eq('id', id).maybeSingle().timeout(const Duration(seconds: 8));
+      if (r != null) await Store.write('profile-$id', r);
+      return r == null ? null : Profile.fromJson(r);
+    } catch (e) {
+      if (kept is Map<String, dynamic>) return Profile.fromJson(kept);
+      rethrow;
+    }
+  }
+
+  /// Everything the catalogue needs, in one go (one answer for the products
+  /// and offers: owner 2026-12-19 «أحسه بطيئ»), as the server gives it: kept
+  /// as such on the phone.
+  static Future<Map<String, dynamic>> catalogRaw() async {
+    final r = await Future.wait<Object?>([
+      _db.from('suppliers').select().order('name'),
+      _db.rpc('catalog_data'),
+      _db.from('price_lists').select('supplier_id,file_name,line_count,uploaded_at').order('uploaded_at', ascending: false).limit(500),
+      _db.from('supplier_prefs').select('supplier_id,rank').eq('pharmacy_id', uid!).order('rank'),
+      _db.from('product_prefs').select('product_id,supplier_id').eq('pharmacy_id', uid!),
+      orders(),
+    ]).timeout(const Duration(seconds: 40));
+    return {'suppliers': r[0], 'data': r[1], 'lists': r[2], 'rank': r[3], 'prefs': r[4], 'orders': r[5]};
   }
 
   /// All the rows of a table (the server gives 1000 at a time).
@@ -90,19 +122,15 @@ class Repo {
   // ---------------------------------------------------------------- orders
 
   /// Saves the order; its lines come back with their ids.
-  static Future<String> createOrder(List<({String? supplierId, String productId, String name, double qty, double? price})> lines) async {
-    final o = await _db.from('orders').insert({'pharmacy_id': uid}).select('id').single();
-    final id = o['id'] as String;
-    await _db.from('order_lines').insert([
-      for (final l in lines) {'order_id': id, 'supplier_id': l.supplierId, 'product_id': l.productId, 'name': l.name, 'qty': l.qty, 'price': l.price},
-    ]);
-    return id;
-  }
+  /// The order with its id and time made on the phone (it can be made
+  /// without the internet, and saved later: Outbox); saved twice, it stays one.
+  static Future<void> createOrder(String id, DateTime at, List<Map<String, dynamic>> lines) =>
+      _db.rpc('save_order', params: {'p_id': id, 'p_at': at.toUtc().toIso8601String(), 'p_lines': lines}).timeout(const Duration(seconds: 15));
 
-  static Future<void> markSent(String orderId, String? supplierId) async {
-    var q = _db.from('order_lines').update({'sent_at': DateTime.now().toUtc().toIso8601String()}).eq('order_id', orderId);
+  static Future<void> markSent(String orderId, String? supplierId, [DateTime? at]) async {
+    var q = _db.from('order_lines').update({'sent_at': (at ?? DateTime.now()).toUtc().toIso8601String()}).eq('order_id', orderId);
     q = supplierId == null ? q.isFilter('supplier_id', null) : q.eq('supplier_id', supplierId);
-    await q;
+    await q.timeout(const Duration(seconds: 15));
   }
 
   static Future<List<Map<String, dynamic>>> orders() async => await _db
@@ -112,8 +140,42 @@ class Repo {
       .order('created_at', ascending: false)
       .limit(100);
 
+  /// «طلبياتي»: the ones not saved yet first, then the server's; without the
+  /// internet, the copy kept on the phone.
+  static Future<List<Map<String, dynamic>>> myOrders() async {
+    final name = 'orders-$uid';
+    List<Map<String, dynamic>> saved;
+    try {
+      saved = await orders().timeout(const Duration(seconds: 12));
+      await Store.write(name, saved);
+    } catch (e) {
+      final kept = await Store.read(name);
+      if (kept is! List) rethrow;
+      saved = kept.cast<Map<String, dynamic>>();
+    }
+    final pending = await Outbox.pendingOrders();
+    final ids = {for (final o in saved) o['id']};
+    return [
+      for (final o in pending)
+        if (!ids.contains(o['id'])) o,
+      ...saved,
+    ];
+  }
+
   /// The orders of one month, for the report (suggestion 8).
-  static Future<List<Map<String, dynamic>>> ordersBetween(DateTime from, DateTime to) async => await _db
+  static Future<List<Map<String, dynamic>>> ordersBetween(DateTime from, DateTime to) async {
+    try {
+      return await _ordersBetween(from, to).timeout(const Duration(seconds: 12));
+    } catch (_) {
+      // without the internet: the last 100 kept on the phone
+      return [
+        for (final o in await myOrders())
+          if (!DateTime.parse(o['created_at'] as String).toLocal().isBefore(from) && DateTime.parse(o['created_at'] as String).toLocal().isBefore(to)) o,
+      ];
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> _ordersBetween(DateTime from, DateTime to) async => await _db
       .from('orders')
       .select('id,created_at,order_lines(supplier_id,product_id,name,qty,price)')
       .eq('pharmacy_id', uid!)

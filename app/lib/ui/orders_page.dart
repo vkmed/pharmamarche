@@ -17,9 +17,9 @@ class OrdersPage extends StatefulWidget {
 }
 
 class _OrdersPageState extends State<OrdersPage> {
-  late Future<List<Map<String, dynamic>>> _orders = Repo.orders();
+  late Future<List<Map<String, dynamic>>> _orders = Repo.myOrders();
 
-  void _reload() => setState(() => _orders = Repo.orders());
+  void _reload() => setState(() => _orders = Repo.myOrders());
 
   List<SendGroup> _groups(Map<String, dynamic> o) {
     final by = <String?, SendGroup>{};
@@ -74,7 +74,11 @@ class _OrdersPageState extends State<OrdersPage> {
                     '${at.day}/${at.month}/${at.year}  ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}'
                     ' — ${money(total)} أوقية',
                   ),
-                  subtitle: Text(names.join('، '), maxLines: 2, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(
+                    [if (o['pending'] == true) 'على الهاتف · تُرفع عند عودة الإنترنت', names.join('، ')].join('\n'),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   onTap: () async {
                     await Navigator.push(
                       context,

@@ -4,7 +4,7 @@ import '../core/whatsapp.dart';
 import '../data/cart.dart';
 import '../data/catalog.dart';
 import '../data/models.dart';
-import '../data/repo.dart';
+import '../data/outbox.dart';
 import 'offer_sheet.dart';
 import 'send_page.dart';
 import 'theme.dart';
@@ -40,7 +40,15 @@ class _CartPageState extends State<CartPage> {
               price: cart.offerOf(l)?.price,
             ),
       ];
-      final id = await Repo.createOrder(rows);
+      // made on the phone: without the internet it is kept and saved later
+      final id = Outbox.newId();
+      final at = DateTime.now();
+      final now = await Outbox.order(id, at, [
+        for (final r in rows) {'supplier_id': r.supplierId, 'product_id': r.productId, 'name': r.name, 'qty': r.qty, 'price': r.price},
+      ]);
+      if (!now && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لا إنترنت: حُفظت الطلبية على الهاتف وستُرفع وحدها عند عودة الاتصال')));
+      }
       final send = [
         for (final e in groups.entries)
           SendGroup(e.key, [
@@ -54,7 +62,7 @@ class _CartPageState extends State<CartPage> {
       await Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (_) => SendPage(profile: widget.profile, catalog: widget.catalog, orderId: id, at: DateTime.now(), groups: send),
+          builder: (_) => SendPage(profile: widget.profile, catalog: widget.catalog, orderId: id, at: at, groups: send),
         ),
       );
     } catch (e) {

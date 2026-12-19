@@ -31,7 +31,12 @@ List<SupplierLine> _read(Uint8List bytes) => SupplierFile.readPdf(bytes);
 class UploadPage extends StatefulWidget {
   final Catalog catalog;
   final Supplier supplier;
-  const UploadPage({super.key, required this.catalog, required this.supplier});
+
+  /// A file shared from WhatsApp (owner 2026-12-19): read at once, and with
+  /// [auto] published by itself when no line needs the admin.
+  final ({Uint8List bytes, String name})? file;
+  final bool auto;
+  const UploadPage({super.key, required this.catalog, required this.supplier, this.file, this.auto = false});
 
   @override
   State<UploadPage> createState() => _UploadPageState();
@@ -43,23 +48,32 @@ class _UploadPageState extends State<UploadPage> {
   bool _busy = false;
   _How? _filter;
 
+  /// Lines the admin must decide before a shared file is published.
+  int _toDecide = 0;
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _pick());
+    final f = widget.file;
+    WidgetsBinding.instance.addPostFrameCallback((_) => f == null ? _pick() : _open(f.name, f.bytes, auto: widget.auto));
   }
 
   Future<void> _pick() async {
     final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['pdf']);
     if (r.isEmpty) return;
     final f = r.single;
+    await _open(f.name, await f.readAsBytes());
+  }
+
+  Future<void> _open(String name, Uint8List bytes, {bool auto = false}) async {
     setState(() {
       _busy = true;
       _err = null;
-      _file = f.name;
+      _file = name;
+      _toDecide = 0;
     });
     try {
-      final lines = await compute(_read, await f.readAsBytes());
+      final lines = await compute(_read, bytes);
       if (lines.isEmpty) throw 'لم أجد أسطرًا بأسعار في هذا الملف (هل هو صورة ممسوحة؟)';
       final links = await Repo.nameLinks(widget.supplier.id);
       final products = widget.catalog.products;
@@ -83,6 +97,11 @@ class _UploadPageState extends State<UploadPage> {
         out.add(_Line(l, k, m, choices, m != null ? _How.guessed : (choices.isNotEmpty ? _How.choose : _How.fresh)));
       }
       setState(() => _lines = out);
+      if (auto) {
+        _toDecide = out.where((l) => l.how == _How.choose).length;
+        // nothing to decide: the list is updated by itself
+        if (_toDecide == 0) return await _publish();
+      }
     } catch (e) {
       setState(() => _err = '$e');
     }
@@ -315,6 +334,13 @@ class _UploadPageState extends State<UploadPage> {
                     ],
                   ),
                 ),
+                if (_toDecide > 0)
+                  Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 12),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: Colors.orange.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+                    child: Text('$_toDecide سطرًا لها عدة احتمالات: اخترها (عدة احتمالات) ثم اضغط «نشر».', textAlign: TextAlign.center),
+                  ),
                 if (_err != null) Text(_err!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
                 Expanded(
                   child: ListView.separated(

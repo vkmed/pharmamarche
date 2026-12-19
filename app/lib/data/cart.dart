@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
+import '../core/store.dart';
 import 'catalog.dart';
 import 'models.dart';
+import 'repo.dart';
 
 class CartLine {
   final String productId;
@@ -17,6 +21,40 @@ class Cart extends ChangeNotifier {
   final Map<String, CartLine> lines = {};
   Cart(this.catalog) {
     catalog.addListener(notifyListeners);
+    _restore();
+  }
+
+  // the order being made stays on the phone (closed app, no internet)
+  String get _storeName => 'cart-${Repo.uid}';
+  Timer? _saving;
+  bool _restored = false;
+
+  Future<void> _restore() async {
+    final kept = await Store.read(_storeName);
+    if (kept is List && lines.isEmpty) {
+      for (final l in kept.cast<Map<String, dynamic>>()) {
+        lines[l['p'] as String] = CartLine(l['p'] as String, (l['q'] as num).toDouble())..supplierId = l['s'] as String?;
+      }
+    }
+    _restored = true;
+    addListener(_save);
+    if (lines.isNotEmpty) notifyListeners();
+  }
+
+  void _save() {
+    if (!_restored) return;
+    _saving?.cancel();
+    _saving = Timer(const Duration(milliseconds: 400), () {
+      Store.write(_storeName, [
+        for (final l in lines.values) {'p': l.productId, 'q': l.qty, 's': l.supplierId},
+      ]);
+    });
+  }
+
+  @override
+  void dispose() {
+    _saving?.cancel();
+    super.dispose();
   }
 
   double qtyOf(String productId) => lines[productId]?.qty ?? 0;

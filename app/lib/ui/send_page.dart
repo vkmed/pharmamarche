@@ -7,7 +7,7 @@ import '../core/order_pdf.dart';
 import '../core/whatsapp.dart';
 import '../data/catalog.dart';
 import '../data/models.dart';
-import '../data/repo.dart';
+import '../data/outbox.dart';
 
 class SendLine {
   final String name;
@@ -102,9 +102,7 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
       return;
     }
     setState(() => g.sent = true);
-    try {
-      await Repo.markSent(widget.orderId, g.supplierId);
-    } catch (_) {}
+    await Outbox.sent(widget.orderId, g.supplierId);
   }
 
   @override

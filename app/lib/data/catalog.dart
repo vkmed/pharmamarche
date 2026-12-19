@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/store.dart';
 import 'models.dart';
+import 'outbox.dart';
 import 'repo.dart';
 
 /// The whole catalogue in memory (search is instant), and the pharmacy's
@@ -23,56 +27,106 @@ class Catalog extends ChangeNotifier {
   bool loading = false;
   Object? error;
 
+  /// Shown from the phone's copy: the server could not be reached (owner
+  /// 2026-12-19: «يعمل بدون النت»).
+  bool offline = false;
+
+  /// When the copy shown came from the server.
+  DateTime? fetchedAt;
+
+  /// The medicines' names folded once (search ran fold() on 4000 names at
+  /// each letter typed).
+  final Map<String, String> _folded = {};
+
+  String get _storeName => 'catalog-${Repo.uid}';
+
+  /// At once from the phone's copy, then from the server; without the
+  /// internet the copy stays (and says so).
   Future<void> load() async {
     loading = true;
     error = null;
     notifyListeners();
-    try {
-      final r = await Future.wait([
-        Repo.suppliers(),
-        Repo.products(),
-        Repo.offers(),
-        Repo.lastLists(),
-        Repo.supplierRank(),
-        Repo.productPrefs(),
-        Repo.orders(),
-        SharedPreferences.getInstance(),
-      ]);
-      suppliers = {for (final s in r[0] as List<Supplier>) s.id: s};
-      products = {for (final p in r[1] as List<Product>) p.id: p};
-      offersOf = {};
-      for (final o in r[2] as List<Offer>) {
-        if (suppliers[o.supplierId]?.active ?? false) offersOf.putIfAbsent(o.productId, () => []).add(o);
-      }
-      lastLists = r[3] as Map<String, PriceList>;
-      rank = r[4] as List<String>;
-      productPref = r[5] as Map<String, String>;
-      lastBought = {};
-      for (final o in r[6] as List<Map<String, dynamic>>) {
-        // newest order first: its price is the one kept
-        for (final l in (o['order_lines'] as List).cast<Map<String, dynamic>>()) {
-          final pid = l['product_id'] as String?;
-          final price = (l['price'] as num?)?.toDouble();
-          if (pid != null && price != null && price > 0) lastBought.putIfAbsent(pid, () => (price: price, supplierId: l['supplier_id'] as String?));
+    if (products.isEmpty) {
+      final kept = await Store.read(_storeName);
+      if (kept is Map<String, dynamic> && kept['raw'] is Map<String, dynamic>) {
+        try {
+          await _apply(kept['raw'] as Map<String, dynamic>);
+          fetchedAt = DateTime.tryParse(kept['at'] as String? ?? '');
+          notifyListeners();
+        } catch (e) {
+          debugPrint('catalog copy: $e');
         }
       }
-      final prefs = r[7] as SharedPreferences;
-      final seen = prefs.getString('lists_seen_at');
-      listsSeenAt = seen == null ? null : DateTime.tryParse(seen);
-      if (listsSeenAt == null) {
-        // the first time: nothing is «new» yet
-        listsSeenAt = DateTime.now();
-        await prefs.setString('lists_seen_at', listsSeenAt!.toIso8601String());
-      }
-      sorted = [
-        for (final p in products.values)
-          if (offersOf.containsKey(p.id)) p,
-      ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    }
+    try {
+      await Outbox.flush();
+      final raw = await Repo.catalogRaw();
+      await _apply(raw);
+      offline = false;
+      fetchedAt = DateTime.now();
+      unawaited(Store.write(_storeName, {'at': fetchedAt!.toIso8601String(), 'raw': raw}));
     } catch (e) {
-      error = e;
+      debugPrint('catalog: $e');
+      if (products.isEmpty) {
+        error = e;
+      } else {
+        offline = true;
+      }
     }
     loading = false;
     notifyListeners();
+  }
+
+  Future<void> _apply(Map<String, dynamic> raw) async {
+    List<Map<String, dynamic>> rows(String k) => (raw[k] as List).cast<Map<String, dynamic>>();
+    suppliers = {for (final r in rows('suppliers')) r['id'] as String: Supplier.fromJson(r)};
+    final data = raw['data'] as Map<String, dynamic>;
+    products = {for (final p in (data['products'] as List).cast<List>()) p[0] as String: Product(p[0] as String, p[1] as String)};
+    offersOf = {};
+    for (final o in (data['offers'] as List).cast<List>()) {
+      final sid = o[0] as String;
+      if (!(suppliers[sid]?.active ?? false)) continue;
+      offersOf.putIfAbsent(o[1] as String, () => []).add(Offer(sid, o[1] as String, o[2] as String, (o[3] as num?)?.toDouble(), isNew: o[4] as bool? ?? false));
+    }
+    lastLists = {};
+    for (final r in rows('lists')) {
+      lastLists.putIfAbsent(
+        r['supplier_id'] as String,
+        () => PriceList(
+          r['supplier_id'] as String,
+          r['file_name'] as String? ?? '',
+          r['line_count'] as int? ?? 0,
+          DateTime.parse(r['uploaded_at'] as String).toLocal(),
+        ),
+      );
+    }
+    rank = [for (final r in rows('rank')) r['supplier_id'] as String];
+    productPref = {for (final r in rows('prefs')) r['product_id'] as String: r['supplier_id'] as String};
+    lastBought = {};
+    for (final o in [...await Outbox.pendingOrders(), ...rows('orders')]) {
+      // newest order first: its price is the one kept
+      for (final l in (o['order_lines'] as List).cast<Map<String, dynamic>>()) {
+        final pid = l['product_id'] as String?;
+        final price = (l['price'] as num?)?.toDouble();
+        if (pid != null && price != null && price > 0) lastBought.putIfAbsent(pid, () => (price: price, supplierId: l['supplier_id'] as String?));
+      }
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final seen = prefs.getString('lists_seen_at');
+    listsSeenAt = seen == null ? null : DateTime.tryParse(seen);
+    if (listsSeenAt == null) {
+      // the first time: nothing is «new» yet
+      listsSeenAt = DateTime.now();
+      await prefs.setString('lists_seen_at', listsSeenAt!.toIso8601String());
+    }
+    _folded.clear();
+    for (final p in products.values) {
+      _folded[p.id] = fold(p.name);
+    }
+    sorted = [
+      for (final p in products.values)
+        if (offersOf.containsKey(p.id)) p,
+    ]..sort((a, b) => _folded[a.id]!.compareTo(_folded[b.id]!));
   }
 
   /// Medicines ordered before that a supplier now sells cheaper (suggestion 1).
@@ -125,9 +179,11 @@ class Catalog extends ChangeNotifier {
   }
 
   Offer? cheapest(String productId) {
-    final offers = offersOf[productId];
-    if (offers == null || offers.isEmpty) return null;
-    return ([...offers]..sort((a, b) => (a.price ?? double.infinity).compareTo(b.price ?? double.infinity))).first;
+    Offer? best;
+    for (final o in offersOf[productId] ?? const <Offer>[]) {
+      if (best == null || (o.price ?? double.infinity) < (best.price ?? double.infinity)) best = o;
+    }
+    return best;
   }
 
   /// A medicine's offers, the chosen one first, then by price.
@@ -191,7 +247,7 @@ class Catalog extends ChangeNotifier {
     if (words.isEmpty) return sorted;
     return [
       for (final p in sorted)
-        if (words.every(fold(p.name).contains)) p,
+        if (words.every((_folded[p.id] ?? fold(p.name)).contains)) p,
     ];
   }
 
