@@ -101,4 +101,18 @@ void main() {
     expect(m.match('ISOLONE 5MG CP B/30').$1?.id, 'a');
     expect(m.match('LITACOLD SP').$1?.id, 'd');
   });
+
+  test('the doses in parentheses decide, and one name twice is one (owner 2026-12-19)', () {
+    final m = NameMatcher<Product>(const [
+      Product('g1000', 'GLUKEX -M (JANUMET 50MG / 1000MG) B/60 C'),
+      Product('v1', 'VIT B DENK PLQ/10'),
+      Product('v2', 'VIT B DENK PLQ/10'),
+    ]);
+    // 50/500 is another medicine than 50/1000: never the same
+    expect(m.match('GLUKEX -M (JANUMET 50MG / 500MG) B/60 CP').$1, isNull);
+    expect(m.fits('GLUKEX -M (JANUMET 50MG / 500MG) B/60 CP', const Product('g1000', 'GLUKEX -M (JANUMET 50MG / 1000MG) B/60 C')), isFalse);
+    expect(m.match('GLUKEX-M (JANUMET 50MG/1000MG) B/60 CP').$1?.id, 'g1000');
+    // the same name twice in the catalogue: no question
+    expect(m.match('VIT B DENK PLQ/10').$1, isNotNull);
+  });
 }

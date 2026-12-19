@@ -301,7 +301,9 @@ class _Sig {
     var s = name.toUpperCase();
     final sub = RegExp(r'^\s*\d{2,}(?=[A-Z])').firstMatch(s);
     if (sub != null) s = s.substring(sub.end);
-    s = s.replaceAll(RegExp(r'<[^>]*>|\([^)]*\)'), ' ');
+    // «(MENIDEX)» another name, dropped; «(JANUMET 50MG / 500MG)» the doses,
+    // kept (owner 2026-12-19: 50/500 is never 50/1000)
+    s = s.replaceAll(RegExp(r'<[^>]*>'), ' ').replaceAllMapped(RegExp(r'\(([^)]*)\)'), (m) => RegExp(r'\d').hasMatch(m[1]!) ? ' ${m[1]} ' : ' ');
     // box counts: B/30, BT 15, PL 10 (not «B 10/5», a dose)
     final packRe = RegExp(r'\b(?:B\s*/|BTE?\s*/?|PL\s*/?|PQ\s*/?)\s*(\d+)\b(?!\s*/\s*\d)');
     final pack = {for (final m in packRe.allMatches(s)) m[1]!};
@@ -486,7 +488,7 @@ class NameMatcher<T extends Named> {
     // a lab on one side only: maybe another lab's — the admin says
     final best = cands[scored.first.$2.id]!.$2;
     if (s.labs.isEmpty != best.labs.isEmpty) return (null, [for (final e in scored.take(4)) e.$2]);
-    if (scored.length > 1 && scored[0].$1 == scored[1].$1) {
+    if (scored.length > 1 && scored[0].$1 == scored[1].$1 && SupplierFile.key(scored[0].$2.name) != SupplierFile.key(scored[1].$2.name)) {
       return (
         null,
         [

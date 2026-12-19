@@ -89,12 +89,31 @@ class _UploadPageState extends State<UploadPage> {
           continue;
         }
         final (m, choices) = matcher.match(l.name);
+        // the very same name: that medicine, whatever its price (owner
+        // 2026-12-19: «VIT B DENK PLQ/10» sold by the strip here, by the box there)
+        if (m != null && SupplierFile.key(m.name) == k) {
+          out.add(_Line(l, k, m, const [], _How.linked));
+          continue;
+        }
         // a price far from the others' for it: maybe another product (a substitute): the admin says
         if (m != null && _farFromAll(l.price, m)) {
           out.add(_Line(l, k, null, [m], _How.choose));
           continue;
         }
         out.add(_Line(l, k, m, choices, m != null ? _How.guessed : (choices.isNotEmpty ? _How.choose : _How.fresh)));
+      }
+      // two lines of one list on one medicine: the second was a guess, the
+      // admin says (owner 2026-12-19: a 50/1000 had gone into the 50/500)
+      final taken = {
+        for (final l in out)
+          if (l.how == _How.linked) l.product!.id,
+      };
+      for (final l in out.where((l) => l.how == _How.guessed)) {
+        if (!taken.add(l.product!.id)) {
+          l.choices = [l.product!];
+          l.product = null;
+          l.how = _How.choose;
+        }
       }
       setState(() => _lines = out);
       if (auto) {
