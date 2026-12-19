@@ -66,7 +66,12 @@ void main() {
     expect(same('NATUREX PASTILLES GINGEMBRE B/12', 'NATUREX PAST MENTHE B/12'), isFalse);
     expect(same('OLIGOBS PROCREA.M+ B/30 SACH HOMME', 'OLIGOBS ALLAITEMENT B/60'), isFalse);
     expect(same('SOCLAV 1000 MG B/16 SACHT', 'SOCLAV 1000 MG B/12 SACHT'), isFalse);
+    // two labs, or a brand against the molecule (owner 2026-12-19)
+    expect(same('AMLODIPINE SHEFA 5MG B/60 CP', 'AMLODIPINE 5MG B/60 CP AURA'), isFalse);
+    expect(same('AMLODIPINE SHEFA 5MG B/60 CP', 'AMLION 5MG B/60 AMLODIPINE'), isFalse);
+    expect(same('AMOXICILLINE 500MG GELULE B/12 BASI', 'AMOXICILLINE 500MG GEL B/12 AURA'), isFalse);
     // and what is
+    expect(same('AMLODIPINE 5MG CP B/60 AURA', 'AMLODIPINE AURA 5MG B/60 COMP'), isTrue);
     expect(same('HALDOL 5MG B/30 CP', 'HALDOL 5MG COMP'), isTrue);
     expect(same('MEDICLAV 1000/125MG SACHT B/12', 'MEDICLAV 1000MG/125 B/12 ST'), isTrue);
     expect(same('GACET 100 MG (DOLIPRANE) ST B/10 SQUAR', 'GACET 100MG (DOLIPRANE) ST B/10 SQUAR'), isTrue);

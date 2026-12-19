@@ -110,10 +110,78 @@ class SupplierFile {
 /// What a name says: its words, dose numbers, form, pack size.
 class _Sig {
   final List<String> words;
-  final Set<String> nums, pack, extra, vol;
+  final Set<String> nums, pack, extra, vol, labs;
   final String? form;
   final bool compound;
-  const _Sig(this.words, this.nums, this.form, this.extra, this.compound, this.pack, this.vol);
+  const _Sig(this.words, this.nums, this.form, this.extra, this.compound, this.pack, this.vol, this.labs);
+
+  /// Laboratories (owner 2026-12-19: «SHEFA, AURA, BASI are labs»): one
+  /// medicine from two labs is two products.
+  static const labNames = {
+    'AURA',
+    'DENK',
+    'BASI',
+    'SHEFA',
+    'SHIFA',
+    'PHILCO',
+    'COOPER',
+    'AJANTA',
+    'SYNMEX',
+    'SYNEMEX',
+    'SQUAR',
+    'DICLOLAB',
+    'LINGOLAB',
+    'LIDONI',
+    'GOTTLAND',
+    'ZHEJIANG',
+    'SUMBOW',
+    'CAVAILLE',
+    'SANDOZ',
+    'BIOGARAN',
+    'MYLAN',
+    'TEVA',
+    'ZENTIVA',
+    'ARROW',
+    'WINTHROP',
+    'SAIPH',
+    'MEDIS',
+    'UNIMED',
+    'SIPHAT',
+    'ADWYA',
+    'HIKMA',
+    'SOTHEMA',
+    'GALENICA',
+    'LAPROPHAN',
+    'MAPHAR',
+    'BOTTU',
+    'SPIMACO',
+    'JULPHAR',
+    'CIPLA',
+    'ZYDUS',
+    'ACCORD',
+    'AUROBINDO',
+    'CRISTERS',
+    'ALMUS',
+    'RATIOPHARM',
+    'ACTAVIS',
+    'KRKA',
+    'EGIS',
+    'POLPHARMA',
+    'SAIDAL',
+    'BIOPHARM',
+    'MERINAL',
+    'PHARMAL',
+    'TARIAK',
+    'TERIAK',
+    'MACLEODS',
+    'GETZ',
+    'EIPICO',
+    'AMOUN',
+    'PHARCO',
+    'MINAPHARM',
+    'SEDICO',
+    'PHARMA5',
+  };
 
   /// Each pharmaceutical form and the ways the suppliers write it (owner
   /// 2026-12-18: «ST = sachet, CP = comprimé, AB = ampoule, INJ = injection»).
@@ -242,7 +310,8 @@ class _Sig {
     final volRe = RegExp(r'(\d+(?:\.\d+)?)\s*ML\b');
     final vol = {for (final m in volRe.allMatches(s)) m[1]!};
     s = s.replaceAll(volRe, ' ');
-    final toks = [for (final m in RegExp(r'[A-Z]+|\d+(?:\.\d+)?').allMatches(s)) m[0]!];
+    s = s.replaceAll('PHARMA5', 'PHARMAV');
+    final toks = [for (final m in RegExp(r'[A-Z]+|\d+(?:\.\d+)?').allMatches(s)) m[0] == 'PHARMAV' ? 'PHARMA5' : m[0]!];
     String? form;
     for (final t in toks) {
       if (_formOf[t] != null) {
@@ -253,7 +322,7 @@ class _Sig {
     return _Sig(
       [
         for (final t in toks)
-          if (!_isNum(t) && !_noise.contains(t) && t.length > 1) t,
+          if (!_isNum(t) && !_noise.contains(t) && !labNames.contains(t) && t.length > 1) t,
       ],
       {
         for (final t in toks)
@@ -268,6 +337,10 @@ class _Sig {
       RegExp(r'\d\s*(?:MG|ML|MCG|UI|G|%)?\s*/\s*\d').hasMatch(s),
       pack,
       vol,
+      {
+        for (final t in toks)
+          if (labNames.contains(t)) t,
+      },
     );
   }
 
@@ -315,6 +388,10 @@ class NameMatcher<T extends Named> {
   static bool _fits(_Sig s, _Sig ms) {
     final shared = s.words.toSet().intersection(ms.words.toSet());
     if (shared.isEmpty) return false;
+    // two labs: two products («AMLODIPINE SHEFA» ≠ «AMLODIPINE AURA»)
+    if (s.labs.isNotEmpty && ms.labs.isNotEmpty && !s.labs.any(ms.labs.contains)) return false;
+    // each name's first word is in the other («AMLION … AMLODIPINE» is a brand, not «AMLODIPINE SHEFA»)
+    if (!ms.words.contains(s.words.first) || !s.words.contains(ms.words.first)) return false;
     // a dose on one side only: the other's name must be all in it («Amoxi SANDOZ» ≠ «AMOXI CLAV 500/125»)
     if (s.nums.isNotEmpty && ms.nums.isEmpty && !ms.words.toSet().every(s.words.contains)) return false;
     if (ms.nums.isNotEmpty && s.nums.isEmpty && !s.words.toSet().every(ms.words.contains)) return false;
@@ -323,8 +400,9 @@ class NameMatcher<T extends Named> {
     if (shared.length == 1 &&
         s.words.length > 1 &&
         ms.words.length > 1 &&
-        (s.nums.isEmpty || s.nums.length != ms.nums.length || !s.nums.every(ms.nums.contains)))
+        (s.nums.isEmpty || s.nums.length != ms.nums.length || !s.nums.every(ms.nums.contains))) {
       return false;
+    }
     if (!_formsFit(s.form, ms.form)) return false; // injection ≠ sachet, syrup ≠ tablets
     if (s.extra.length != ms.extra.length || !s.extra.every(ms.extra.contains)) return false; // FORTE / JUNIOR
     if (s.nums.isNotEmpty && ms.nums.isNotEmpty) {
@@ -382,6 +460,9 @@ class NameMatcher<T extends Named> {
     }
     if (scored.isEmpty) return (null, const []);
     scored.sort((a, b) => b.$1.compareTo(a.$1));
+    // a lab on one side only: maybe another lab's — the admin says
+    final best = cands[scored.first.$2.id]!.$2;
+    if (s.labs.isEmpty != best.labs.isEmpty) return (null, [for (final e in scored.take(4)) e.$2]);
     if (scored.length > 1 && scored[0].$1 == scored[1].$1) {
       return (
         null,
