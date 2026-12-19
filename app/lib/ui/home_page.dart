@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/push.dart';
 import '../data/cart.dart';
 import '../data/catalog.dart';
 import '../data/models.dart';
@@ -26,6 +27,7 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     catalog.load();
+    Push.register();
   }
 
   @override

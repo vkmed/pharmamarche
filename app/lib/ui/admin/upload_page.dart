@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/push.dart';
 import '../../core/supplier_file.dart';
 import '../../core/whatsapp.dart';
 import '../../data/catalog.dart';
@@ -246,7 +247,12 @@ class _UploadPageState extends State<UploadPage> {
               if (l.product == null) 'new_name': l.line.name,
             },
       ]);
-      if (mounted) Navigator.pop(context, true);
+      // the pharmacies' phones told (owner 2026-12-19: «اشعار طبيعي»)
+      final told = await Push.notifyList(widget.supplier.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('نُشرت القائمة · $told')));
+        Navigator.pop(context, true);
+      }
     } catch (e) {
       setState(() {
         _busy = false;
