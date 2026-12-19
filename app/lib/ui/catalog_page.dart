@@ -131,16 +131,21 @@ class _CatalogPageState extends State<CatalogPage> {
         border: const Border(top: BorderSide(color: AppColors.border)),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ltr(p.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
-          const SizedBox(height: 4),
+          Text(
+            p.name,
+            textDirection: TextDirection.ltr,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
+          ),
+          const SizedBox(height: 2),
           InkWell(
             onTap: () => pickSupplier(context, catalog, p.id),
             borderRadius: BorderRadius.circular(6),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
+              padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 6),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(pinned ? Icons.star_rounded : Icons.storefront_rounded, size: 16, color: pinned ? Colors.amber : AppColors.muted),
                   const SizedBox(width: 5),
@@ -158,27 +163,40 @@ class _CatalogPageState extends State<CatalogPage> {
               ),
             ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 8),
+          // the price, the quantity, the total (owner's choice: design 3)
           Row(
             children: [
-              Text('سعر المورد: ${money(best?.price)}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
-              if (isCheapest) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                  decoration: BoxDecoration(color: AppColors.success.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
-                  child: const Text(
-                    'الأرخص',
-                    style: TextStyle(color: AppColors.success, fontSize: 11.5, fontWeight: FontWeight.w800),
-                  ),
+              Expanded(
+                child: Column(
+                  children: [
+                    const Text('السعر', style: TextStyle(color: AppColors.muted, fontSize: 11.5)),
+                    Text(money(best?.price), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                    if (isCheapest)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(color: AppColors.success.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+                        child: const Text(
+                          'الأرخص',
+                          style: TextStyle(color: AppColors.success, fontSize: 11, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                  ],
                 ),
-              ],
+              ),
+              QtyStepper(value: q, onChanged: (v) => widget.cart.setQty(p.id, v)),
+              Expanded(
+                child: Column(
+                  children: [
+                    const Text('المجموع', style: TextStyle(color: AppColors.muted, fontSize: 11.5)),
+                    Text(
+                      q > 0 && best?.price != null ? money(best!.price! * q) : '—',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: q > 0 ? AppColors.primary : AppColors.muted),
+                    ),
+                  ],
+                ),
+              ),
             ],
-          ),
-          const SizedBox(height: 10),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: QtyStepper(value: q, onChanged: (v) => widget.cart.setQty(p.id, v)),
           ),
         ],
       ),
