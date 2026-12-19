@@ -28,22 +28,22 @@ class Repo {
 
   static Future<List<Supplier>> suppliers() async => [for (final r in await _db.from('suppliers').select().order('name')) Supplier.fromJson(r)];
 
-  static Future<List<Product>> products() async => [
-    for (final r in await _all('products', 'id,name')) Product(r['id'] as String, r['name'] as String),
-  ];
+  static Future<List<Product>> products() async => [for (final r in await _all('products', 'id,name')) Product(r['id'] as String, r['name'] as String)];
 
   static Future<List<Offer>> offers() async => [
-    for (final r in await _all('offers', 'id,supplier_id,product_id,raw_name,price'))
-      Offer(r['supplier_id'] as String, r['product_id'] as String, r['raw_name'] as String, (r['price'] as num?)?.toDouble()),
+    for (final r in await _all('offers', 'id,supplier_id,product_id,raw_name,price,is_new'))
+      Offer(
+        r['supplier_id'] as String,
+        r['product_id'] as String,
+        r['raw_name'] as String,
+        (r['price'] as num?)?.toDouble(),
+        isNew: r['is_new'] as bool? ?? false,
+      ),
   ];
 
   /// Each supplier's last list.
   static Future<Map<String, PriceList>> lastLists() async {
-    final rows = await _db
-        .from('price_lists')
-        .select('supplier_id,file_name,line_count,uploaded_at')
-        .order('uploaded_at', ascending: false)
-        .limit(500);
+    final rows = await _db.from('price_lists').select('supplier_id,file_name,line_count,uploaded_at').order('uploaded_at', ascending: false).limit(500);
     final out = <String, PriceList>{};
     for (final r in rows) {
       out.putIfAbsent(

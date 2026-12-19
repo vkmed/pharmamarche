@@ -47,7 +47,10 @@ class Product implements Named {
 class Offer {
   final String supplierId, productId, rawName;
   final double? price;
-  const Offer(this.supplierId, this.productId, this.rawName, this.price);
+
+  /// Not in this supplier's list before its last one (owner 2026-12-19: «الأدوية الجديدة»).
+  final bool isNew;
+  const Offer(this.supplierId, this.productId, this.rawName, this.price, {this.isNew = false});
 }
 
 class PriceList {

@@ -82,6 +82,35 @@ class Catalog extends ChangeNotifier {
     return [?c, ...rest];
   }
 
+  /// The medicines on show: one supplier's only, and only the new ones
+  /// (owner 2026-12-19: «اختيار شركة واحدة … الأدوية الجديدة»).
+  List<Product> filter(List<Product> list, {String? supplierId, bool newOnly = false}) {
+    if (supplierId == null && !newOnly) return list;
+    bool keep(Product p) {
+      if (supplierId == null) return (offersOf[p.id] ?? const <Offer>[]).any((o) => o.isNew);
+      final o = offer(p.id, supplierId);
+      return o != null && (!newOnly || o.isNew);
+    }
+
+    return list.where(keep).toList();
+  }
+
+  /// How many medicines [supplierId] has, and how many are new.
+  (int, int) countOf(String supplierId) {
+    var n = 0, fresh = 0;
+    for (final offers in offersOf.values) {
+      for (final o in offers) {
+        if (o.supplierId == supplierId) {
+          n++;
+          if (o.isNew) fresh++;
+        }
+      }
+    }
+    return (n, fresh);
+  }
+
+  int get newCount => offersOf.values.where((os) => os.any((o) => o.isNew)).length;
+
   Offer? offer(String productId, String supplierId) {
     for (final o in offersOf[productId] ?? const <Offer>[]) {
       if (o.supplierId == supplierId) return o;

@@ -35,11 +35,17 @@ class WhatsApp {
 
   static String qty(double q) => q == q.roundToDouble() ? q.toStringAsFixed(0) : q.toString();
 
-  static String order(List<(String name, double qty)> lines, String pharmacy) {
+  /// The quantity between brackets, the order's total under it (owner 2026-12-19).
+  static String order(List<(String name, double qty, double? price)> lines, String pharmacy) {
     final b = StringBuffer('السلام عليكم،\nطلبية من صيدلية $pharmacy:\n');
+    var total = 0.0;
     for (final l in lines) {
-      b.writeln('${l.$1} × ${qty(l.$2)}');
+      b.writeln('${l.$1} (${qty(l.$2)})');
+      total += (l.$3 ?? 0) * l.$2;
     }
+    b.writeln('—');
+    b.writeln('عدد الأصناف: ${lines.length}');
+    if (total > 0) b.writeln('المجموع: ${money(total)} أوقية');
     b.write('شكراً لكم');
     return b.toString();
   }

@@ -109,8 +109,7 @@ class _CartPageState extends State<CartPage> {
           }
           final groups = cart.bySupplier().entries.toList()
             ..sort(
-              (a, b) =>
-                  a.key == null ? 1 : (b.key == null ? -1 : (catalog.suppliers[a.key]?.label ?? '').compareTo(catalog.suppliers[b.key]?.label ?? '')),
+              (a, b) => a.key == null ? 1 : (b.key == null ? -1 : (catalog.suppliers[a.key]?.label ?? '').compareTo(catalog.suppliers[b.key]?.label ?? '')),
             );
           final suppliers = groups.where((g) => g.key != null).length;
           return Column(
@@ -127,7 +126,27 @@ class _CartPageState extends State<CartPage> {
                           '${g.value.length} دواء · ${money(g.value.fold<double>(0, (t, l) => t + (cart.offerOf(l)?.price ?? 0) * l.qty))}',
                           style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700),
                         ),
-                        children: [for (final l in g.value) _line(l)],
+                        children: [
+                          for (final l in g.value) _line(l),
+                          // the order's total under it (owner 2026-12-19)
+                          Container(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.06),
+                              border: const Border(top: BorderSide(color: AppColors.border)),
+                            ),
+                            child: Row(
+                              children: [
+                                Text('مجموع الطلبية (${g.value.length})', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                const Spacer(),
+                                Text(
+                                  '${money(g.value.fold<double>(0, (t, l) => t + (cart.offerOf(l)?.price ?? 0) * l.qty))} أوقية',
+                                  style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.primary, fontSize: 16),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                   ],
                 ),

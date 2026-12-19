@@ -19,6 +19,91 @@ class CatalogPage extends StatefulWidget {
 
 class _CatalogPageState extends State<CatalogPage> {
   final _q = TextEditingController();
+  String? _supplier; // one company only (owner 2026-12-19)
+  bool _newOnly = false;
+
+  /// Choose the company shown: all, or one (with its count and its new medicines).
+  Future<void> _pickSupplier() async {
+    final catalog = widget.catalog;
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.apps_rounded),
+              title: const Text('كل الموردين', style: TextStyle(fontWeight: FontWeight.w800)),
+              trailing: _supplier == null ? const Icon(Icons.check_rounded, color: AppColors.primary) : null,
+              onTap: () => Navigator.pop(context, ''),
+            ),
+            for (final sup in catalog.activeSuppliers)
+              Builder(
+                builder: (context) {
+                  final (n, fresh) = catalog.countOf(sup.id);
+                  return ListTile(
+                    leading: const Icon(Icons.storefront_rounded),
+                    title: Text(sup.label, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text('$n دواء${fresh > 0 ? ' · $fresh جديد' : ''}'),
+                    trailing: _supplier == sup.id ? const Icon(Icons.check_rounded, color: AppColors.primary) : null,
+                    onTap: () => Navigator.pop(context, sup.id),
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked != null) setState(() => _supplier = picked.isEmpty ? null : picked);
+  }
+
+  Widget _filters() {
+    final catalog = widget.catalog;
+    final fresh = _supplier == null ? catalog.newCount : catalog.countOf(_supplier!).$2;
+    return SizedBox(
+      height: 44,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        children: [
+          ActionChip(
+            avatar: Icon(Icons.storefront_rounded, size: 18, color: _supplier == null ? AppColors.muted : AppColors.primary),
+            label: Text(_supplier == null ? 'كل الموردين ▾' : '${catalog.suppliers[_supplier]?.label ?? ''} ▾'),
+            labelStyle: TextStyle(fontWeight: FontWeight.w800, color: _supplier == null ? null : AppColors.primary),
+            side: BorderSide(color: _supplier == null ? AppColors.border : AppColors.primary),
+            backgroundColor: AppColors.panel,
+            onPressed: _pickSupplier,
+          ),
+          const SizedBox(width: 8),
+          FilterChip(
+            avatar: const Icon(Icons.fiber_new_rounded, size: 18, color: AppColors.orange),
+            label: Text('الجديد ($fresh)'),
+            labelStyle: const TextStyle(fontWeight: FontWeight.w800),
+            selected: _newOnly,
+            showCheckmark: false,
+            selectedColor: AppColors.orange.withValues(alpha: 0.15),
+            side: BorderSide(color: _newOnly ? AppColors.orange : AppColors.border),
+            backgroundColor: AppColors.panel,
+            onSelected: (v) => setState(() => _newOnly = v),
+          ),
+          if (_supplier != null || _newOnly) ...[
+            const SizedBox(width: 8),
+            ActionChip(
+              avatar: const Icon(Icons.close_rounded, size: 18),
+              label: const Text('إلغاء'),
+              backgroundColor: AppColors.panel,
+              side: const BorderSide(color: AppColors.border),
+              onPressed: () => setState(() {
+                _supplier = null;
+                _newOnly = false;
+              }),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +125,7 @@ class _CatalogPageState extends State<CatalogPage> {
               ),
             );
           }
-          final list = catalog.search(_q.text);
+          final list = catalog.filter(catalog.search(_q.text), supplierId: _supplier, newOnly: _newOnly);
           return Column(
             children: [
               Expanded(
@@ -62,6 +147,7 @@ class _CatalogPageState extends State<CatalogPage> {
                           ),
                         ),
                       ),
+                      SliverToBoxAdapter(child: _filters()),
                       SliverPadding(
                         padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
                         sliver: DecoratedSliver(
@@ -116,9 +202,12 @@ class _CatalogPageState extends State<CatalogPage> {
   /// One medicine: its name, the supplier chosen and its price, the quantity.
   Widget _row(Product p) {
     final catalog = widget.catalog;
-    final best = catalog.choose(p.id);
+    final cart = widget.cart;
+    final line = cart.lines[p.id];
+    // one company shown: its own offer; else the one the order takes
+    final best = _supplier != null ? catalog.offer(p.id, _supplier!) : (line != null ? cart.offerOf(line) : catalog.choose(p.id));
     final n = catalog.offersOf[p.id]?.length ?? 0;
-    final q = widget.cart.qtyOf(p.id);
+    final q = cart.qtyOf(p.id);
     final cheapest = catalog.cheapest(p.id)?.price;
     final isCheapest = n > 1 && best?.price != null && best!.price == cheapest;
     final pinned = catalog.productPref[p.id] != null;
@@ -138,6 +227,16 @@ class _CatalogPageState extends State<CatalogPage> {
             textAlign: TextAlign.center,
             style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
           ),
+          if (best?.isNew ?? false)
+            Container(
+              margin: const EdgeInsets.only(top: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+              decoration: BoxDecoration(color: AppColors.orange.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6)),
+              child: Text(
+                'جديد عند ${catalog.suppliers[best!.supplierId]?.label ?? ''}',
+                style: const TextStyle(color: AppColors.orange, fontSize: 11.5, fontWeight: FontWeight.w800),
+              ),
+            ),
           const SizedBox(height: 2),
           InkWell(
             onTap: () => pickSupplier(context, catalog, p.id),
@@ -184,7 +283,14 @@ class _CatalogPageState extends State<CatalogPage> {
                   ],
                 ),
               ),
-              QtyStepper(value: q, onChanged: (v) => widget.cart.setQty(p.id, v)),
+              QtyStepper(
+                value: q,
+                onChanged: (v) {
+                  cart.setQty(p.id, v);
+                  // taken from the company shown
+                  if (_supplier != null && v > 0 && best != null) cart.setSupplier(p.id, _supplier);
+                },
+              ),
               Expanded(
                 child: Column(
                   children: [

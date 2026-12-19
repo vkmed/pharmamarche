@@ -33,12 +33,45 @@ class SendPage extends StatefulWidget {
   State<SendPage> createState() => _SendPageState();
 }
 
-class _SendPageState extends State<SendPage> {
+class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
+  /// «إرسال الكل» (owner 2026-12-19): WhatsApp opens for each supplier in
+  /// turn; back in the app, the next one opens.
+  final List<SendGroup> _queue = [];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _queue.isNotEmpty) {
+      Future.delayed(const Duration(milliseconds: 600), () {
+        if (mounted && _queue.isNotEmpty) _send(_queue.removeAt(0));
+      });
+    }
+  }
+
+  void _sendAll() {
+    _queue
+      ..clear()
+      ..addAll(widget.groups.where((g) => !g.sent && g.supplierId != null));
+    if (_queue.isNotEmpty) _send(_queue.removeAt(0));
+  }
+
   Future<void> _send(SendGroup g) async {
     final s = widget.catalog.suppliers[g.supplierId];
-    final text = WhatsApp.order([for (final l in g.lines) (l.name, l.qty)], widget.profile.name);
+    final text = WhatsApp.order([for (final l in g.lines) (l.name, l.qty, l.price)], widget.profile.name);
     final ok = await WhatsApp.open(s?.whatsapp, text);
     if (!ok) {
+      _queue.clear();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذّر فتح واتساب')));
       return;
     }
@@ -64,6 +97,16 @@ class _SendPageState extends State<SendPage> {
               child: Text(left == 0 ? '✅ أُرسلت لكل الموردين' : 'أرسل لكل مورد جزأه: بقي $left', style: t.textTheme.titleMedium),
             ),
           ),
+          if (left > 1)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xFF25D366), minimumSize: const Size.fromHeight(52)),
+                onPressed: _sendAll,
+                icon: const Icon(Icons.send_rounded),
+                label: Text('إرسال الكل ($left)', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              ),
+            ),
           for (final g in widget.groups)
             Card(
               child: Padding(
@@ -92,13 +135,13 @@ class _SendPageState extends State<SendPage> {
                               child: Text(l.name, textDirection: TextDirection.ltr, textAlign: TextAlign.right),
                             ),
                             const SizedBox(width: 8),
-                            Text('× ${WhatsApp.qty(l.qty)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                            Text('(${WhatsApp.qty(l.qty)})', style: const TextStyle(fontWeight: FontWeight.bold)),
                             SizedBox(width: 80, child: Text(money(l.price == null ? null : l.price! * l.qty), textAlign: TextAlign.left)),
                           ],
                         ),
                       ),
                     const Divider(),
-                    Text('المجموع: ${money(g.total)} أوقية', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    Text('مجموع الطلبية (${g.lines.length} صنف): ${money(g.total)} أوقية', style: const TextStyle(fontWeight: FontWeight.bold)),
                     if (g.supplierId != null) ...[
                       const SizedBox(height: 8),
                       FilledButton.icon(
