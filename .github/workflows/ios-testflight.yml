@@ -55,6 +55,10 @@ jobs:
         run: |
           flutter build ipa --release --no-codesign --build-number=$(date -u +%y%m%d%H%M)
           ls build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app >/dev/null
+          # an unsigned build carries no entitlements, and the export keeps only
+          # what the app carries: without this the notifications are lost
+          codesign --force --sign - --entitlements ios/Runner/Runner.entitlements \
+            build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app
 
       - name: Sign for the App Store (Apple's cloud signing)
         run: |
@@ -85,6 +89,8 @@ jobs:
           IPA=$(ls build/ios/export/*.ipa | head -1)
           rm -rf /tmp/ipa && mkdir /tmp/ipa && unzip -q "$IPA" -d /tmp/ipa
           codesign --verify --deep --strict --verbose=2 /tmp/ipa/Payload/*.app
+          codesign -d --entitlements - /tmp/ipa/Payload/*.app 2>/dev/null | tee /tmp/ent.txt
+          grep -q "aps-environment" /tmp/ent.txt || { echo "::error::the app lost its notifications entitlement"; exit 1; }
           # altool can say «UPLOAD FAILED» and still end well: the words decide
           xcrun altool --upload-app --type ios --file "$IPA" \
             --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee /tmp/upload.log

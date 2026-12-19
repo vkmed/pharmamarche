@@ -12,12 +12,20 @@ class Push {
   /// Asks the permission once (iOS shows its own question) and keeps the token.
   static Future<void> register() async {
     if (kIsWeb || !Platform.isIOS) return;
+    final db = Supabase.instance.client;
     try {
       final token = await _channel.invokeMethod<String>('token');
-      if (token == null || token.isEmpty) return;
-      await Supabase.instance.client.rpc('save_push_token', params: {'p_token': token, 'p_platform': 'ios'});
+      if (token == null || token.isEmpty) throw 'no token';
+      await db.rpc('save_push_token', params: {'p_token': token, 'p_platform': 'ios'});
     } catch (e) {
+      // kept on the server, so a phone that is not told can be understood
       debugPrint('push: $e');
+      final me = db.auth.currentUser?.id;
+      if (me == null) return;
+      final why = e is PlatformException ? '${e.code}: ${e.message}' : '$e';
+      try {
+        await db.rpc('save_push_token', params: {'p_token': 'error:$me', 'p_platform': 'error ${why.length > 200 ? why.substring(0, 200) : why}'});
+      } catch (_) {}
     }
   }
 

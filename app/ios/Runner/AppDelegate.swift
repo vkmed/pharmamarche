@@ -27,18 +27,39 @@ import UserNotifications
   ) {
     completionHandler([.banner, .list, .sound])
   }
+
+  // Apple's answer comes here first: given to the plugin by hand, as the
+  // scene-based engine does not always pass it on
+  override func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+    PushPlugin.shared?.gotToken(deviceToken)
+  }
+
+  override func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+    PushPlugin.shared?.failed(error)
+  }
 }
 
 /// The phone's notification token for the app (owner 2026-12-19: «اشعار
 /// طبيعي»): asks the permission, registers with Apple, gives the token.
 class PushPlugin: NSObject, FlutterPlugin {
+  static var shared: PushPlugin?
   private var pending: FlutterResult?
 
   static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "pharmamarche/push", binaryMessenger: registrar.messenger())
     let instance = PushPlugin()
+    shared = instance
     registrar.addMethodCallDelegate(instance, channel: channel)
-    registrar.addApplicationDelegate(instance)
+  }
+
+  func gotToken(_ deviceToken: Data) {
+    pending?(deviceToken.map { String(format: "%02x", $0) }.joined())
+    pending = nil
+  }
+
+  func failed(_ error: Error) {
+    pending?(FlutterError(code: "register", message: error.localizedDescription, details: nil))
+    pending = nil
   }
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -49,22 +70,12 @@ class PushPlugin: NSObject, FlutterPlugin {
     UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { granted, _ in
       DispatchQueue.main.async {
         guard granted else {
-          result(nil)
+          result(FlutterError(code: "denied", message: "notifications not allowed", details: nil))
           return
         }
         self.pending = result
         UIApplication.shared.registerForRemoteNotifications()
       }
     }
-  }
-
-  func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-    pending?(deviceToken.map { String(format: "%02x", $0) }.joined())
-    pending = nil
-  }
-
-  func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
-    pending?(FlutterError(code: "register", message: error.localizedDescription, details: nil))
-    pending = nil
   }
 }
