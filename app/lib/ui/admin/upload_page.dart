@@ -191,7 +191,7 @@ class _UploadPageState extends State<UploadPage> {
                   ?form,
                   n == 0 ? 'لا مورد' : (n == 1 ? 'مورد واحد' : (n == 2 ? 'موردان' : '$n موردين')),
                   if (ref != null) money(ref),
-                  if (!ok) 'شكل أو جرعة مختلفة',
+                  if (!ok) 'اسم أو شكل أو جرعة مختلفة',
                   if (far) 'فرق سعر كبير',
                 ].join(' · '),
                 style: TextStyle(color: ok && !far ? null : AppColors.orange),
@@ -261,7 +261,7 @@ class _UploadPageState extends State<UploadPage> {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('أسطر لم تُحسم'),
-          content: Text('$undecided سطرًا لها عدة احتمالات. ستُضاف كأدوية جديدة إن نشرت الآن.'),
+          content: Text('$undecided سطرًا لها عدة احتمالات. ستُضاف كأدوية جديدة إن نشرت الآن، ولن يُسأل عنها مرة أخرى.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('رجوع')),
             FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('نشر')),
@@ -281,7 +281,10 @@ class _UploadPageState extends State<UploadPage> {
               'price': l.line.price,
               'product_id': l.product?.id,
               // only what is sure is remembered for the next lists: not a guess
-              'remember': l.how != _How.guessed && l.how != _How.choose,
+              // every line published is remembered (owner 2026-12-19: «لماذا لم يحفظه
+              // البرنامج»): the next list asks nothing already answered; a line left
+              // undecided becomes its own medicine
+              'remember': true,
               if (l.product == null) 'new_name': l.line.name,
             },
       ]);

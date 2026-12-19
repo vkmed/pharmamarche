@@ -251,6 +251,36 @@ class _Sig {
     for (final e in _forms.entries)
       for (final w in e.value) w: e.key,
   };
+
+  /// One word, the suppliers' ways of writing it.
+  static const _alias = {
+    'NRSS': 'NOURRISSON',
+    'NOUR': 'NOURRISSON',
+    'NOURS': 'NOURRISSON',
+    'NOURSS': 'NOURRISSON',
+    'NOURR': 'NOURRISSON',
+    'NOUSS': 'NOURRISSON',
+    'AD': 'ADULTE',
+    'ADULT': 'ADULTE',
+    'ADLT': 'ADULTE',
+    'ENF': 'ENFANT',
+    'ENFT': 'ENFANT',
+    'EFFER': 'EFF',
+    'EFFV': 'EFF',
+    'EFFERVESCENTS': 'EFF',
+    'PDR': 'POUDRE',
+    'PDRE': 'POUDRE',
+    'PATTE': 'PATE',
+    'PAT': 'PATE',
+    'BROSS': 'BROSSE',
+    'PAST': 'PASTILLE',
+    'PASTILL': 'PASTILLE',
+    'PASTILLES': 'PASTILLE',
+    'OPHT': 'COLLYRE',
+    'PHT': 'COLLYRE',
+    'DISP': 'DISPERSIBLE',
+    'DISPERS': 'DISPERSIBLE',
+  };
   static const _strength = {'FORTE', 'FORT', 'JUNIOR', 'ADULTE', 'ENFANT', 'NOURRISSON', 'PLUS'};
   static final _noise = {
     'FR',
@@ -287,6 +317,9 @@ class _Sig {
     'MED',
     'BLISS',
     'BOITE',
+    'BL',
+    'PLQ',
+    'PLAQ',
     'FLACON',
     'UNITE',
     'MCG',
@@ -310,6 +343,8 @@ class _Sig {
     s = s.replaceAll(packRe, ' ');
     s = s.replaceAll(RegExp(r'\b\d{6,}\b'), ' ');
     s = s.replaceAllMapped(RegExp(r'(\d),(\d)'), (m) => '${m[1]}.${m[2]}');
+    s = s.replaceAllMapped(RegExp(r'(\d+)MG(\d+)\b'), (m) => '${m[1]}.${m[2]} MG'); // «1MG5» = 1.5 MG
+    s = s.replaceAllMapped(RegExp(r'\b0+(\d)'), (m) => m[1]!); // «025 MG» = 25 MG
     // one dose written two ways: «1G» = «1000MG», «0.5 G» = «500 MG»
     s = s.replaceAllMapped(RegExp(r'(\d+(?:\.\d+)?)\s*G(?:R|RAMMES?)?\b'), (m) {
       final mg = double.parse(m[1]!) * 1000;
@@ -320,7 +355,12 @@ class _Sig {
     final vol = {for (final m in volRe.allMatches(s)) m[1]!};
     s = s.replaceAll(volRe, ' ');
     s = s.replaceAll('PHARMA5', 'PHARMAV');
-    final toks = [for (final m in RegExp(r'[A-Z]+|\d+(?:\.\d+)?').allMatches(s)) m[0] == 'PHARMAV' ? 'PHARMA5' : m[0]!];
+    // «BAIN DE BOUCHE», «BAIN BCHE», «BAIN B.» are all «BB»
+    s = s.replaceAll(RegExp(r'\bBAIN\s+(?:DE\s+)?B(?:OUCHE?|CHE)?\b\.?'), ' BB ');
+    final toks = [
+      for (final m in RegExp(r'[A-Z]+|\d+(?:\.\d+)?').allMatches(s))
+        if (m[0] == 'PHARMAV') 'PHARMA5' else _alias[m[0]] ?? m[0]!,
+    ];
     String? form;
     for (final t in toks) {
       if (_formOf[t] != null) {
@@ -402,7 +442,7 @@ class NameMatcher<T extends Named> {
 
   /// Can [s] and [ms] be the same medicine? Same form, same strength word,
   /// the same doses.
-  static bool _fits(_Sig s, _Sig ms) {
+  static bool _fits(_Sig s, _Sig ms, {bool words = true}) {
     final shared = s.words.toSet().intersection(ms.words.toSet());
     if (shared.isEmpty) return false;
     // two labs: two products («AMLODIPINE SHEFA» ≠ «AMLODIPINE AURA»)
@@ -427,17 +467,63 @@ class NameMatcher<T extends Named> {
       return false;
     }
     if (!_formsFit(s.form, ms.form)) return false; // injection ≠ sachet, syrup ≠ tablets
-    if (s.extra.length != ms.extra.length || !s.extra.every(ms.extra.contains)) return false; // FORTE / JUNIOR
+    // FORTE / PLUS: one says it, the other must; ENFANT / ADULTE: two different ones differ
+    const power = {'FORTE', 'FORT', 'PLUS'};
+    final pa = s.extra.intersection(power), pb = ms.extra.intersection(power);
+    if (pa.length != pb.length || !pa.every(pb.contains)) return false;
+    final aa = s.extra.difference(power), ab = ms.extra.difference(power);
+    if (aa.isNotEmpty && ab.isNotEmpty && !aa.any(ab.contains)) return false;
     if (s.nums.isNotEmpty && ms.nums.isNotEmpty) {
       if (s.compound || ms.compound) {
         if (s.nums.length != ms.nums.length || !s.nums.every(ms.nums.contains)) return false; // 1G/125MG needs both
-      } else if (!s.nums.any(ms.nums.contains)) {
-        return false;
+      } else if (!s.nums.every(ms.nums.contains) && !ms.nums.every(s.nums.contains)) {
+        return false; // «125 … 120 DOSES» ≠ «250 … 120 DOSES», «5%» ≠ «2%»: each its own dose
       }
     }
+    // each name has a word of its own (owner 2026-12-19: ORANGE ≠ MIEL, RAPIDE ≠ LENTE):
+    // another product, unless the words are one written two ways (PAT = PATTE, BOSTER = BOOSTER)
+    if (words && _ownWords(s.words, ms.words)) return false;
     if (s.vol.isNotEmpty && ms.vol.isNotEmpty && !s.vol.any(ms.vol.contains)) return false; // 20ML ≠ 50ML
     if (s.pack.isNotEmpty && ms.pack.isNotEmpty && !s.pack.any(ms.pack.contains)) return false; // B/16 ≠ B/12
     return true;
+  }
+
+  static bool _ownWords(List<String> a, List<String> b) {
+    final onlyA = a.toSet().difference(b.toSet()).toList();
+    final onlyB = b.toSet().difference(a.toSet()).toList();
+    if (onlyA.isEmpty || onlyB.isEmpty) return false;
+    final leftB = [...onlyB];
+    final leftA = [
+      for (final x in onlyA)
+        if (!leftB.any((y) => _sameWord(x, y))) x,
+    ];
+    leftB.removeWhere((y) => onlyA.any((x) => _sameWord(x, y)));
+    return leftA.isNotEmpty && leftB.isNotEmpty;
+  }
+
+  /// One word written two ways: an abbreviation (NRSS, NOURSS), a typo (BOSTER).
+  static bool _sameWord(String x, String y) {
+    if (x[0] != y[0]) return false;
+    final (short, long) = x.length <= y.length ? (x, y) : (y, x);
+    var i = 0;
+    for (var j = 0; j < long.length && i < short.length; j++) {
+      if (long.codeUnitAt(j) == short.codeUnitAt(i)) i++;
+    }
+    if (i == short.length && short.length >= 2) return true;
+    return short.length >= 4 && _distance(x, y) <= 2;
+  }
+
+  static int _distance(String a, String b) {
+    var prev = List<int>.generate(b.length + 1, (i) => i);
+    for (var i = 1; i <= a.length; i++) {
+      final cur = [i, ...List<int>.filled(b.length, 0)];
+      for (var j = 1; j <= b.length; j++) {
+        final c = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+        cur[j] = [prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + c].reduce((p, q) => p < q ? p : q);
+      }
+      prev = cur;
+    }
+    return prev[b.length];
   }
 
   static bool _formsFit(String? a, String? b) {
@@ -483,7 +569,14 @@ class NameMatcher<T extends Named> {
       if (SupplierFile.key(name) == SupplierFile.key(m.name)) score += 20; // the very same name
       scored.add((score, m));
     }
-    if (scored.isEmpty) return (null, const []);
+    if (scored.isEmpty) {
+      // only names with a word of their own: maybe the same, maybe not — the admin says (once: remembered)
+      final loose = [
+        for (final (m, ms) in cands.values)
+          if (_fits(s, ms, words: false)) m,
+      ];
+      return (null, loose.take(4).toList());
+    }
     scored.sort((a, b) => b.$1.compareTo(a.$1));
     // a lab on one side only: maybe another lab's — the admin says
     final best = cands[scored.first.$2.id]!.$2;

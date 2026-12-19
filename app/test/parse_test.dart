@@ -115,4 +115,34 @@ void main() {
     // the same name twice in the catalogue: no question
     expect(m.match('VIT B DENK PLQ/10').$1, isNotNull);
   });
+
+  test('each its own dose, each its own word (owner 2026-12-19)', () {
+    const ticamet = Product('t250', 'TICAMET (SERETIDE) 250 AEROSOL 120 DOSES');
+    const miel = Product('miel', 'NATUREX PAST MIEL B/12');
+    const lente = Product('lente', 'HUMODAR INSULINE LENTE C25 100R INJ 100UI/M');
+    final m = NameMatcher<Product>(const [
+      ticamet,
+      miel,
+      lente,
+      Product('mx2', 'MINOXIDIL 2% 60ML B3 ANTI CHUT DGX'),
+      Product('al70', 'ALCOOL 70 COOPER FL/125 ML'),
+      Product('lib', 'LIBERTY -72 1MG5 CP B/1'),
+      Product('shield', 'SHIELD PATTE HERBAL'),
+      Product('vitis', 'VITIS BB SENSITIVE 500ML'),
+      Product('boost', 'FINE SUPER HAIR BOSTER'),
+    ]);
+    expect(m.match('TICAMET (SERETIDE) 125 AEROSOL 120 DOSES').$1, isNull);
+    expect(m.fits('TICAMET (SERETIDE) 125 AEROSOL 120 DOSES', ticamet), isFalse);
+    expect(m.match('MINOXIDIL 5% B3 FL/60ML SOLUTION').$1, isNull);
+    expect(m.match('ALCOOL 90 COOPER 125 ML').$1, isNull);
+    // another word each: never matched by itself, asked (and remembered)
+    expect(m.fits('NATUREX PAST ORANGE B/12', miel), isFalse);
+    expect(m.match('NATUREX PAST ORANGE B/12').$2.map((p) => p.id), contains('miel'));
+    expect(m.fits('HUMODAR INSULINE RAPIDE R 100R INJ 100UI', lente), isFalse);
+    // one word written two ways: the same
+    expect(m.match('LIBERTY-72 1.5MG CP B/1').$1?.id, 'lib');
+    expect(m.match('SHIELD PAT HERBAL').$1?.id, 'shield');
+    expect(m.match('VITIS SENSITIVE BAIN DE BOUCHE 500ML').$1?.id, 'vitis');
+    expect(m.match('FINE SUPER HAIR BOOSTER').$1?.id, 'boost');
+  });
 }
