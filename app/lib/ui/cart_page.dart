@@ -112,8 +112,37 @@ class _CartPageState extends State<CartPage> {
               (a, b) => a.key == null ? 1 : (b.key == null ? -1 : (catalog.suppliers[a.key]?.label ?? '').compareTo(catalog.suppliers[b.key]?.label ?? '')),
             );
           final suppliers = groups.where((g) => g.key != null).length;
+          final cheaper = cart.cheaper;
           return Column(
             children: [
+              // suggestion 4: each medicine from its cheapest supplier
+              if (cheaper.lines > 0)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                  padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                  decoration: BoxDecoration(
+                    color: AppColors.success.withValues(alpha: 0.09),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.success.withValues(alpha: 0.4)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.savings_rounded, color: AppColors.success),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'أرخص توزيع يوفّر ${money(cheaper.saves)} أوقية\n(${cheaper.lines} دواء يتغيّر مورده)',
+                          style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.success),
+                        ),
+                      ),
+                      FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: AppColors.success),
+                        onPressed: cart.applyCheapest,
+                        child: const Text('تطبيق'),
+                      ),
+                    ],
+                  ),
+                ),
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.symmetric(vertical: 8),

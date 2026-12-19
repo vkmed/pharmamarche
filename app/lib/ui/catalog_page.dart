@@ -58,6 +58,129 @@ class _CatalogPageState extends State<CatalogPage> {
     if (picked != null) setState(() => _supplier = picked.isEmpty ? null : picked);
   }
 
+  /// New lists since the last look (suggestion 7) and cheaper prices for what
+  /// was ordered before (suggestion 1).
+  Widget _alerts() {
+    final catalog = widget.catalog;
+    final fresh = catalog.freshLists;
+    final drops = catalog.priceDrops;
+    if (fresh.isEmpty && drops.isEmpty) return const SizedBox();
+    Widget card({required Color color, required IconData icon, required Widget child, Widget? action}) => Container(
+      margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color),
+          const SizedBox(width: 10),
+          Expanded(child: child),
+          ?action,
+        ],
+      ),
+    );
+    return Column(
+      children: [
+        if (fresh.isNotEmpty)
+          card(
+            color: AppColors.primary,
+            icon: Icons.campaign_rounded,
+            action: IconButton(tooltip: 'تم', icon: const Icon(Icons.close_rounded, size: 20), onPressed: catalog.markListsSeen),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('قوائم جديدة', style: TextStyle(fontWeight: FontWeight.w800)),
+                for (final l in fresh)
+                  InkWell(
+                    onTap: () => setState(() {
+                      _supplier = l.supplierId;
+                      _newOnly = catalog.countOf(l.supplierId).$2 > 0;
+                    }),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Text(
+                        '${catalog.suppliers[l.supplierId]?.label ?? ''}: ${l.lineCount} دواء'
+                        '${catalog.countOf(l.supplierId).$2 > 0 ? ' · ${catalog.countOf(l.supplierId).$2} جديد' : ''}  ‹ عرض',
+                        style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        if (drops.isNotEmpty)
+          InkWell(
+            onTap: _showDrops,
+            child: card(
+              color: AppColors.success,
+              icon: Icons.trending_down_rounded,
+              action: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.chevron_left_rounded)),
+              child: Text(
+                'انخفض سعر ${drops.length} دواء طلبته سابقًا',
+                style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.success),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _showDrops() async {
+    final catalog = widget.catalog;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.7,
+        builder: (context, scroll) => ListenableBuilder(
+          listenable: widget.cart,
+          builder: (context, _) {
+            final drops = catalog.priceDrops;
+            return ListView(
+              controller: scroll,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Text('أرخص الآن مما دفعت آخر مرة', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                ),
+                for (final d in drops)
+                  ListTile(
+                    title: Text(
+                      d.product.name,
+                      textDirection: TextDirection.ltr,
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      'كان ${money(d.was)}${d.wasFrom == null ? '' : ' عند ${catalog.suppliers[d.wasFrom]?.label ?? ''}'}'
+                      ' ← الآن ${money(d.now.price)} عند ${catalog.suppliers[d.now.supplierId]?.label ?? ''}',
+                    ),
+                    trailing: widget.cart.qtyOf(d.product.id) > 0
+                        ? const Icon(Icons.check_circle_rounded, color: AppColors.success)
+                        : IconButton(
+                            tooltip: 'أضف للطلبية',
+                            icon: const Icon(Icons.add_shopping_cart_rounded, color: AppColors.primary),
+                            onPressed: () {
+                              widget.cart.setQty(d.product.id, 1);
+                              widget.cart.setSupplier(d.product.id, d.now.supplierId);
+                            },
+                          ),
+                  ),
+                const SizedBox(height: 16),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   Widget _filters() {
     final catalog = widget.catalog;
     final fresh = _supplier == null ? catalog.newCount : catalog.countOf(_supplier!).$2;
@@ -148,6 +271,7 @@ class _CatalogPageState extends State<CatalogPage> {
                         ),
                       ),
                       SliverToBoxAdapter(child: _filters()),
+                      SliverToBoxAdapter(child: _alerts()),
                       SliverPadding(
                         padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
                         sliver: DecoratedSliver(

@@ -112,6 +112,15 @@ class Repo {
       .order('created_at', ascending: false)
       .limit(100);
 
+  /// The orders of one month, for the report (suggestion 8).
+  static Future<List<Map<String, dynamic>>> ordersBetween(DateTime from, DateTime to) async => await _db
+      .from('orders')
+      .select('id,created_at,order_lines(supplier_id,product_id,name,qty,price)')
+      .eq('pharmacy_id', uid!)
+      .gte('created_at', from.toUtc().toIso8601String())
+      .lt('created_at', to.toUtc().toIso8601String())
+      .order('created_at', ascending: false);
+
   static Future<void> deleteOrder(String id) => _db.from('orders').delete().eq('id', id);
 
   // ---------------------------------------------------------------- admin

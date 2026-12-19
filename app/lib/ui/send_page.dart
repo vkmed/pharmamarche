@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:printing/printing.dart';
+
+import '../core/order_pdf.dart';
 
 import '../core/whatsapp.dart';
 import '../data/catalog.dart';
@@ -66,6 +70,28 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
     if (_queue.isNotEmpty) _send(_queue.removeAt(0));
   }
 
+  /// The whole order as a PDF, to share or print (suggestion 10).
+  Future<void> _pdf() async {
+    try {
+      final font = await rootBundle.load('assets/fonts/Cairo-Variable.ttf');
+      final bytes = await orderPdf(
+        font: font,
+        pharmacy: widget.profile.name,
+        at: widget.at,
+        parts: [
+          for (final g in widget.groups)
+            PdfPart(g.supplierId == null ? 'غير متوفر عند أي مورد' : (widget.catalog.suppliers[g.supplierId]?.name ?? 'مورد محذوف'), [
+              for (final l in g.lines) (l.name, l.qty, l.price),
+            ]),
+        ],
+      );
+      final d = widget.at;
+      await Printing.sharePdf(bytes: bytes, filename: 'طلبية ${d.year}-${d.month}-${d.day}.pdf');
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذّر إنشاء PDF: $e')));
+    }
+  }
+
   Future<void> _send(SendGroup g) async {
     final s = widget.catalog.suppliers[g.supplierId];
     final text = WhatsApp.order([for (final l in g.lines) (l.name, l.qty, l.price)], widget.profile.name);
@@ -86,7 +112,10 @@ class _SendPageState extends State<SendPage> with WidgetsBindingObserver {
     final t = Theme.of(context);
     final left = widget.groups.where((g) => !g.sent && g.supplierId != null).length;
     return Scaffold(
-      appBar: AppBar(title: Text('طلبية ${widget.at.day}/${widget.at.month}/${widget.at.year}')),
+      appBar: AppBar(
+        title: Text('طلبية ${widget.at.day}/${widget.at.month}/${widget.at.year}'),
+        actions: [IconButton(tooltip: 'PDF', onPressed: _pdf, icon: const Icon(Icons.picture_as_pdf_rounded))],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [

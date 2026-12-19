@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
 import 'repo.dart';
@@ -13,6 +14,12 @@ class Catalog extends ChangeNotifier {
   List<String> rank = []; // preferred suppliers, first is best
   Map<String, String> productPref = {}; // medicine → its supplier
   List<Product> sorted = [];
+
+  /// What the pharmacy paid last for each medicine it ordered.
+  Map<String, ({double price, String? supplierId})> lastBought = {};
+
+  /// When the pharmacist last saw the suppliers' new lists (suggestion 7).
+  DateTime? listsSeenAt;
   bool loading = false;
   Object? error;
 
@@ -21,7 +28,16 @@ class Catalog extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      final r = await Future.wait([Repo.suppliers(), Repo.products(), Repo.offers(), Repo.lastLists(), Repo.supplierRank(), Repo.productPrefs()]);
+      final r = await Future.wait([
+        Repo.suppliers(),
+        Repo.products(),
+        Repo.offers(),
+        Repo.lastLists(),
+        Repo.supplierRank(),
+        Repo.productPrefs(),
+        Repo.orders(),
+        SharedPreferences.getInstance(),
+      ]);
       suppliers = {for (final s in r[0] as List<Supplier>) s.id: s};
       products = {for (final p in r[1] as List<Product>) p.id: p};
       offersOf = {};
@@ -31,6 +47,23 @@ class Catalog extends ChangeNotifier {
       lastLists = r[3] as Map<String, PriceList>;
       rank = r[4] as List<String>;
       productPref = r[5] as Map<String, String>;
+      lastBought = {};
+      for (final o in r[6] as List<Map<String, dynamic>>) {
+        // newest order first: its price is the one kept
+        for (final l in (o['order_lines'] as List).cast<Map<String, dynamic>>()) {
+          final pid = l['product_id'] as String?;
+          final price = (l['price'] as num?)?.toDouble();
+          if (pid != null && price != null && price > 0) lastBought.putIfAbsent(pid, () => (price: price, supplierId: l['supplier_id'] as String?));
+        }
+      }
+      final prefs = r[7] as SharedPreferences;
+      final seen = prefs.getString('lists_seen_at');
+      listsSeenAt = seen == null ? null : DateTime.tryParse(seen);
+      if (listsSeenAt == null) {
+        // the first time: nothing is «new» yet
+        listsSeenAt = DateTime.now();
+        await prefs.setString('lists_seen_at', listsSeenAt!.toIso8601String());
+      }
       sorted = [
         for (final p in products.values)
           if (offersOf.containsKey(p.id)) p,
@@ -40,6 +73,31 @@ class Catalog extends ChangeNotifier {
     }
     loading = false;
     notifyListeners();
+  }
+
+  /// Medicines ordered before that a supplier now sells cheaper (suggestion 1).
+  List<({Product product, double was, String? wasFrom, Offer now})> get priceDrops {
+    final out = <({Product product, double was, String? wasFrom, Offer now})>[];
+    for (final e in lastBought.entries) {
+      final p = products[e.key];
+      final c = cheapest(e.key);
+      if (p == null || c?.price == null) continue;
+      if (c!.price! < e.value.price * 0.98) out.add((product: p, was: e.value.price, wasFrom: e.value.supplierId, now: c));
+    }
+    out.sort((a, b) => (b.was - b.now.price!).compareTo(a.was - a.now.price!));
+    return out;
+  }
+
+  /// The suppliers' lists put since the pharmacist last looked (suggestion 7).
+  List<PriceList> get freshLists => [
+    for (final l in lastLists.values)
+      if ((suppliers[l.supplierId]?.active ?? false) && listsSeenAt != null && l.uploadedAt.isAfter(listsSeenAt!)) l,
+  ]..sort((a, b) => b.uploadedAt.compareTo(a.uploadedAt));
+
+  Future<void> markListsSeen() async {
+    listsSeenAt = DateTime.now();
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setString('lists_seen_at', listsSeenAt!.toIso8601String());
   }
 
   List<Supplier> get activeSuppliers => [

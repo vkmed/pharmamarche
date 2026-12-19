@@ -4,6 +4,7 @@ import '../core/whatsapp.dart';
 import '../data/catalog.dart';
 import '../data/models.dart';
 import '../data/repo.dart';
+import 'report_page.dart';
 import 'send_page.dart';
 
 class OrdersPage extends StatefulWidget {
@@ -36,7 +37,14 @@ class _OrdersPageState extends State<OrdersPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('طلبياتي'),
-        actions: [IconButton(onPressed: _reload, icon: const Icon(Icons.refresh))],
+        actions: [
+          IconButton(
+            tooltip: 'التقرير الشهري',
+            icon: const Icon(Icons.bar_chart_rounded),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReportPage(catalog: widget.catalog))),
+          ),
+          IconButton(onPressed: _reload, icon: const Icon(Icons.refresh)),
+        ],
       ),
       body: FutureBuilder(
         future: _orders,
@@ -71,8 +79,7 @@ class _OrdersPageState extends State<OrdersPage> {
                     await Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) =>
-                            SendPage(profile: widget.profile, catalog: widget.catalog, orderId: o['id'] as String, at: at, groups: groups),
+                        builder: (_) => SendPage(profile: widget.profile, catalog: widget.catalog, orderId: o['id'] as String, at: at, groups: groups),
                       ),
                     );
                     _reload();
