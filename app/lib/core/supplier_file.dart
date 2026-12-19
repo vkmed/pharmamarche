@@ -113,7 +113,12 @@ class _Sig {
   final Set<String> nums, pack, extra, vol, labs;
   final String? form;
   final bool compound;
-  const _Sig(this.words, this.nums, this.form, this.extra, this.compound, this.pack, this.vol, this.labs);
+
+  /// «333333BETADINE ROUGE LABODINE»: digits stuck before the name mark a
+  /// substitute (owner 2026-12-19): LABODINE in place of BETADINE, another
+  /// product at another price.
+  final bool substitute;
+  const _Sig(this.words, this.nums, this.form, this.extra, this.compound, this.pack, this.vol, this.labs, [this.substitute = false]);
 
   /// Laboratories (owner 2026-12-19: «SHEFA, AURA, BASI are labs»): one
   /// medicine from two labs is two products.
@@ -294,6 +299,8 @@ class _Sig {
 
   factory _Sig.of(String name) {
     var s = name.toUpperCase();
+    final sub = RegExp(r'^\s*\d{2,}(?=[A-Z])').firstMatch(s);
+    if (sub != null) s = s.substring(sub.end);
     s = s.replaceAll(RegExp(r'<[^>]*>|\([^)]*\)'), ' ');
     // box counts: B/30, BT 15, PL 10 (not «B 10/5», a dose)
     final packRe = RegExp(r'\b(?:B\s*/|BTE?\s*/?|PL\s*/?|PQ\s*/?)\s*(\d+)\b(?!\s*/\s*\d)');
@@ -341,12 +348,18 @@ class _Sig {
         for (final t in toks)
           if (labNames.contains(t)) t,
       },
+      sub != null,
     );
   }
 
   static bool _isNum(String t) => t.codeUnitAt(0) >= 0x30 && t.codeUnitAt(0) <= 0x39;
 
-  Set<String> get keys => {if (words.isNotEmpty) words.first, if (words.length > 1) words[0] + words[1]};
+  Set<String> get keys => {
+    if (words.isNotEmpty) words.first,
+    if (words.length > 1) words[0] + words[1],
+    // a substitute is found by its own name too («LABODINE»)
+    if (substitute) ...words.skip(1),
+  };
 }
 
 /// Anything with an id and a name (a medicine of the catalogue).
@@ -391,7 +404,13 @@ class NameMatcher<T extends Named> {
     // two labs: two products («AMLODIPINE SHEFA» ≠ «AMLODIPINE AURA»)
     if (s.labs.isNotEmpty && ms.labs.isNotEmpty && !s.labs.any(ms.labs.contains)) return false;
     // each name's first word is in the other («AMLION … AMLODIPINE» is a brand, not «AMLODIPINE SHEFA»)
-    if (!ms.words.contains(s.words.first) || !s.words.contains(ms.words.first)) return false;
+    // a substitute: the other has all its words but the original's («… ROUGE LABODINE», not «BETADINE ROUGE»)
+    if (s.substitute != ms.substitute) {
+      final (sub, other) = s.substitute ? (s, ms) : (ms, s);
+      if (sub.words.length < 2 || !sub.words.skip(1).every(other.words.contains)) return false;
+    } else if (!ms.words.contains(s.words.first) || !s.words.contains(ms.words.first)) {
+      return false;
+    }
     // a dose on one side only: the other's name must be all in it («Amoxi SANDOZ» ≠ «AMOXI CLAV 500/125»)
     if (s.nums.isNotEmpty && ms.nums.isEmpty && !ms.words.toSet().every(s.words.contains)) return false;
     if (ms.nums.isNotEmpty && s.nums.isEmpty && !s.words.toSet().every(ms.words.contains)) return false;

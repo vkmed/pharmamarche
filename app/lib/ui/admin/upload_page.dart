@@ -74,6 +74,11 @@ class _UploadPageState extends State<UploadPage> {
           continue;
         }
         final (m, choices) = matcher.match(l.name);
+        // a price far from the others' for it: maybe another product (a substitute): the admin says
+        if (m != null && _farPrice(l.price, _refPrice(m))) {
+          out.add(_Line(l, k, null, [m], _How.choose));
+          continue;
+        }
         out.add(_Line(l, k, m, choices, m != null ? _How.guessed : (choices.isNotEmpty ? _How.choose : _How.fresh)));
       }
       setState(() => _lines = out);
@@ -82,6 +87,18 @@ class _UploadPageState extends State<UploadPage> {
     }
     setState(() => _busy = false);
   }
+
+  /// The other suppliers' middle price for [p].
+  double? _refPrice(Product p) {
+    final ps = [
+      for (final o in widget.catalog.offersOf[p.id] ?? const <Offer>[])
+        if (o.supplierId != widget.supplier.id && (o.price ?? 0) > 0) o.price!,
+    ]..sort();
+    return ps.isEmpty ? null : ps[ps.length ~/ 2];
+  }
+
+  /// One price half again the other (owner 2026-12-19: a substitute is always far cheaper or dearer).
+  static bool _farPrice(double? a, double? b) => a != null && b != null && a > 0 && b > 0 && (a > b ? a / b : b / a) > 1.5;
 
   Future<void> _change(_Line l) async {
     final q = TextEditingController(text: l.line.name.split(' ').first);
@@ -111,6 +128,8 @@ class _UploadPageState extends State<UploadPage> {
           Widget tile(Product p, bool ok) {
             final n = widget.catalog.offersOf[p.id]?.length ?? 0;
             final form = NameMatcher.formOf(p.name);
+            final ref = _refPrice(p);
+            final far = _farPrice(l.line.price, ref);
             return ListTile(
               dense: true,
               title: Text(
@@ -120,8 +139,14 @@ class _UploadPageState extends State<UploadPage> {
                 style: TextStyle(color: ok ? null : AppColors.muted, fontWeight: p == l.product ? FontWeight.w800 : null),
               ),
               subtitle: Text(
-                [?form, n == 0 ? 'لا مورد' : (n == 1 ? 'مورد واحد' : (n == 2 ? 'موردان' : '$n موردين')), if (!ok) 'شكل أو جرعة مختلفة'].join(' · '),
-                style: TextStyle(color: ok ? null : AppColors.orange),
+                [
+                  ?form,
+                  n == 0 ? 'لا مورد' : (n == 1 ? 'مورد واحد' : (n == 2 ? 'موردان' : '$n موردين')),
+                  if (ref != null) money(ref),
+                  if (!ok) 'شكل أو جرعة مختلفة',
+                  if (far) 'فرق سعر كبير',
+                ].join(' · '),
+                style: TextStyle(color: ok && !far ? null : AppColors.orange),
               ),
               onTap: () => Navigator.pop(context, p),
             );

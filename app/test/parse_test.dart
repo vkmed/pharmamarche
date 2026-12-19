@@ -70,6 +70,10 @@ void main() {
     expect(same('AMLODIPINE SHEFA 5MG B/60 CP', 'AMLODIPINE 5MG B/60 CP AURA'), isFalse);
     expect(same('AMLODIPINE SHEFA 5MG B/60 CP', 'AMLION 5MG B/60 AMLODIPINE'), isFalse);
     expect(same('AMOXICILLINE 500MG GELULE B/12 BASI', 'AMOXICILLINE 500MG GEL B/12 AURA'), isFalse);
+    // digits before the name: a substitute (owner 2026-12-19)
+    expect(same('333333BETADINE ROUGE LABODINE 125ML SOL SC', 'BETADINE ROUGE 125ML'), isFalse);
+    expect(same('333333BETADINE ROUGE LABODINE 125ML SOL SC', 'BETADINE ROUGE LABODINE 125ML SOL SCRUB 4'), isTrue);
+    expect(same('333333BETADINE ROUGE LABODINE 125ML SOL SC', 'LABODINE ROUGE 125ML'), isTrue);
     // and what is
     expect(same('AMLODIPINE 5MG CP B/60 AURA', 'AMLODIPINE AURA 5MG B/60 COMP'), isTrue);
     expect(same('HALDOL 5MG B/30 CP', 'HALDOL 5MG COMP'), isTrue);
