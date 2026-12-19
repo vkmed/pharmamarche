@@ -75,7 +75,7 @@ class _UploadPageState extends State<UploadPage> {
         }
         final (m, choices) = matcher.match(l.name);
         // a price far from the others' for it: maybe another product (a substitute): the admin says
-        if (m != null && _farPrice(l.price, _refPrice(m))) {
+        if (m != null && _farFromAll(l.price, m)) {
           out.add(_Line(l, k, null, [m], _How.choose));
           continue;
         }
@@ -95,6 +95,15 @@ class _UploadPageState extends State<UploadPage> {
         if (o.supplierId != widget.supplier.id && (o.price ?? 0) > 0) o.price!,
     ]..sort();
     return ps.isEmpty ? null : ps[ps.length ~/ 2];
+  }
+
+  /// [price] far from every other supplier's price for [p] (one wrong offer does not decide).
+  bool _farFromAll(double? price, Product p) {
+    final ps = [
+      for (final o in widget.catalog.offersOf[p.id] ?? const <Offer>[])
+        if (o.supplierId != widget.supplier.id && (o.price ?? 0) > 0) o.price!,
+    ];
+    return ps.isNotEmpty && ps.every((x) => _farPrice(price, x));
   }
 
   /// One price half again the other (owner 2026-12-19: a substitute is always far cheaper or dearer).
@@ -129,7 +138,7 @@ class _UploadPageState extends State<UploadPage> {
             final n = widget.catalog.offersOf[p.id]?.length ?? 0;
             final form = NameMatcher.formOf(p.name);
             final ref = _refPrice(p);
-            final far = _farPrice(l.line.price, ref);
+            final far = _farFromAll(l.line.price, p);
             return ListTile(
               dense: true,
               title: Text(

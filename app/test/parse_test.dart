@@ -74,6 +74,10 @@ void main() {
     expect(same('333333BETADINE ROUGE LABODINE 125ML SOL SC', 'BETADINE ROUGE 125ML'), isFalse);
     expect(same('333333BETADINE ROUGE LABODINE 125ML SOL SC', 'BETADINE ROUGE LABODINE 125ML SOL SCRUB 4'), isTrue);
     expect(same('333333BETADINE ROUGE LABODINE 125ML SOL SC', 'LABODINE ROUGE 125ML'), isTrue);
+    // CP EFF is effervescent; a vapour rub is no syrup (owner 2026-12-19)
+    expect(same('ISOLONE 5MG CP B/30', 'ISOLONE 5MG CP EFF B/30'), isFalse);
+    expect(same('LITACOLD BEBE VAPOUR RUB POT/44G', 'LITACOLD SIROP'), isFalse);
+    expect(same('LITACOLD SP', 'LITACOLD SIROP'), isTrue);
     // and what is
     expect(same('AMLODIPINE 5MG CP B/60 AURA', 'AMLODIPINE AURA 5MG B/60 COMP'), isTrue);
     expect(same('HALDOL 5MG B/30 CP', 'HALDOL 5MG COMP'), isTrue);
@@ -84,5 +88,17 @@ void main() {
     expect(same('IMODIUM 2MG COMP B/20', 'IMODIUM 2MG COMP'), isTrue);
     expect(same('CALGIN INJ B/10-NOVALGIN', 'CALGIN 500MG/ML IM / IV INJ B/10 AMP* NOVALGIN'), isTrue);
     expect(same('RHINATHIOL 5% SIROP 125ML AD FR', 'RHINATHIOL SIROP 125ML AD FR 5%'), isTrue);
+  });
+
+  test('the very same name wins (owner 2026-12-19)', () {
+    final m = NameMatcher<Product>(const [
+      Product('a', 'ISOLONE 5MG CP B/30'),
+      Product('b', 'ISOLONE 5MG CP B/30 cortancyl'),
+      Product('c', 'ISOLONE 5MG CP EFF B/30'),
+      Product('d', 'LITACOLD SIROP'),
+      Product('e', 'LITACOLD CP B/20X4'),
+    ]);
+    expect(m.match('ISOLONE 5MG CP B/30').$1?.id, 'a');
+    expect(m.match('LITACOLD SP').$1?.id, 'd');
   });
 }

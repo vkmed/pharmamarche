@@ -225,7 +225,7 @@ class _Sig {
     'suppo': {'SUPPO', 'SUPPOS', 'SUPOO', 'SUPP', 'SUP', 'SUPPOSITOIRE', 'SUPPOSITOIRES'},
     'drops': {'GTT', 'GTTS', 'GTTE', 'GTTES', 'GOUTTE', 'GOUTTES', 'GOTTE', 'GOUTT', 'COLL', 'COLLYRE', 'COLLYR', 'COLLY'},
     'inj': {'INJ', 'INJECTABLE', 'INJECT', 'AMP', 'AMPOULE', 'AMPOULES', 'AB', 'AMPS', 'IV', 'IM', 'SC', 'ING', 'PERF', 'PERFUSION'},
-    'topical': {'CREME', 'CREM', 'CREAM', 'CREAME', 'CR', 'POM', 'POMMADE', 'POMD', 'PDE', 'LOTION', 'BAUME', 'SAVON'},
+    'topical': {'CREME', 'CREM', 'CREAM', 'CREAME', 'CR', 'POM', 'POMMADE', 'POMD', 'PDE', 'LOTION', 'BAUME', 'SAVON', 'RUB', 'POT'},
     // «GEL»: a gélule as often as a gel (owner's lists): either, never a syrup or an injection
     'gel': {'GEL'},
     'sachet': {'SACH', 'SACHET', 'SACHETS', 'SCHT', 'SCHTS', 'SCH', 'SCHET', 'ST', 'SAC', 'SACHT', 'SACHTS', 'STICK', 'STICKS'},
@@ -326,6 +326,8 @@ class _Sig {
         break;
       }
     }
+    // «CP EFF»: an effervescent tablet, not a tablet
+    if (toks.any((t) => _formOf[t] == 'effervescent')) form = 'effervescent';
     return _Sig(
       [
         for (final t in toks)
@@ -475,6 +477,8 @@ class NameMatcher<T extends Named> {
       if ((s.form == null) != (ms.form == null)) score -= 2; // one says its form, the other does not
       if (s.pack.isNotEmpty && ms.pack.isNotEmpty) score += s.pack.any(ms.pack.contains) ? 4 : -3;
       if (s.nums.isNotEmpty != ms.nums.isNotEmpty) score -= 1;
+      score -= (s.words.length - shared.length) + (ms.words.length - shared.length); // «… cortancyl»: a word more
+      if (SupplierFile.key(name) == SupplierFile.key(m.name)) score += 20; // the very same name
       scored.add((score, m));
     }
     if (scored.isEmpty) return (null, const []);
