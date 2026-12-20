@@ -12,7 +12,7 @@ class SupplierLine {
 
 class SupplierFile {
   static final _skip = RegExp(
-    r'^(d[ée]signation|prix|tél|tel\b|whatsapp|page\b|p a g e|arrivage|facturation|edit[ée]|total|listing|bp\s*:|e-mail|commandes|codes|bankily|masri|sedad|bimbank|stock|disponible)',
+    r'^(d[ée]signation|prix|tél|tel\b|whatsapp|page\b|p a g e|p\s*ag\s*e\b|arrivage|facturation|edit[ée]|total|listing|bp\s*:|e-mail|commandes|codes|bankily|masri|sedad|bimbank|stock|disponible|euromed\b.*\b(listing|facturation))',
     caseSensitive: false,
   );
 
@@ -25,6 +25,13 @@ class SupplierFile {
 
   /// Inside one cell, «… 243.16 CEFOTAXIME …»: a price with two decimals
   /// then a new name (not a dose: «0.25 CP», «2.50 %»).
+  /// A cell that starts with a price, then the next name (CHIVA: «86,7 AMAREL 1MG …»,
+  /// «190 KEMPHOR …»): the price closes the name before.
+  static final _leading = RegExp(
+    r'^(\d{1,7}[.,]\d{1,2}|\d{2,7})\s+(?!(?:MG|ML|G|GR|MCG|UI|IU|CP|CPR|COMP|SP|GTT|GTTE|SUPPO|INJ|AMP|CM|MM|M|L|KG|ANS|MOIS|DOSES?|SACH|ST|%)\b)(?=[A-Za-z]{3})',
+    caseSensitive: false,
+  );
+
   static final _inner = RegExp(
     r'(^|\s)(\d{1,7}[.,]\d{2})\s+(?!(?:MG|ML|G|MCG|UI|CP|CPR|COMP|SP|GTT|SUPPO|INJ|AMP|IU|%)\b|%)(?=[A-Za-z(])',
     caseSensitive: false,
@@ -46,9 +53,15 @@ class SupplierFile {
       var pending = ''; // a name waiting for its price
       for (final l in lines) {
         // the marks around a price or a name («++», «+», «..», «*», «-») say nothing
+        // a price stuck to the marks before it (ESMV: «… ADULT ++137.10», «… 4%35.00 ABAISSE …»)
+        final l1 = l
+            .replaceAllMapped(RegExp(r'([+*]|%)(\d{1,7}[.,]\d{1,3})(?=\s|$)'), (m) => '${m[1]} ${m[2]}')
+            // «… NO FLAP138.00 BIOTIC …», «… (WHITE)180.00 …», «… ++40.77COTRI…»: two decimals stuck to words
+            .replaceAllMapped(RegExp(r'([A-Za-z)])(\d{1,6}\.\d{2})(?=\s|$)'), (m) => '${m[1]} ${m[2]}')
+            .replaceAllMapped(RegExp(r'(\s\d{1,6}\.\d{2})(?=[A-Z]{3})'), (m) => '${m[1]}   ');
         final cells = [
-          for (final c0 in l.split(RegExp(r'\s{3,}')))
-            for (final c in c0.replaceAllMapped(_inner, (m) => '${m[1]}${m[2]}\u0001').split('\u0001'))
+          for (final c0 in l1.split(RegExp(r'\s{3,}')))
+            for (final c in c0.replaceAllMapped(_inner, (m) => '${m[1]}${m[2]}\u0001').replaceAllMapped(_leading, (m) => '${m[1]}\u0001').split('\u0001'))
               if (c.replaceAll(RegExp(r'^[\s+.*\-]+|[\s+.*\-]+$'), '') case final t when t.isNotEmpty) t,
         ];
         for (var k = 0; k < cells.length; k++) {
@@ -134,6 +147,10 @@ class _Sig {
     'SYNMEX',
     'SYNEMEX',
     'SQUAR',
+    'GH',
+    'CREAT',
+    'UPSA',
+    'ROCHE',
     'DICLOLAB',
     'LINGOLAB',
     'LIDONI',
@@ -191,7 +208,7 @@ class _Sig {
   /// Each pharmaceutical form and the ways the suppliers write it (owner
   /// 2026-12-18: «ST = sachet, CP = comprimé, AB = ampoule, INJ = injection»).
   static const _forms = {
-    'liquid': {'SIROP', 'SIRP', 'SP', 'SUSP', 'SUSPENSION', 'SOL', 'SOLUTION', 'BUV', 'SIR', 'SYR', 'SQR', 'ELIXIR', 'EMULSION'},
+    'liquid': {'SIROP', 'SIRP', 'SP', 'SUSP', 'SUSPENSION', 'SOL', 'SOLUTION', 'BUV', 'SIR', 'SYR', 'ELIXIR', 'EMULSION', 'SUPS', 'SUS', 'SOLU'},
     'solid': {
       'CP',
       'CPR',
@@ -210,6 +227,9 @@ class _Sig {
       'GLES',
       'GELU',
       'GELUL',
+      'GELLULES',
+      'LULES',
+      'COMPRIM',
       'CAPS',
       'CAPSUL',
       'CMP',
@@ -223,13 +243,13 @@ class _Sig {
     },
     'effervescent': {'EFF', 'EFFE', 'EFFERVESCENT', 'EFFERV'},
     'suppo': {'SUPPO', 'SUPPOS', 'SUPOO', 'SUPP', 'SUP', 'SUPPOSITOIRE', 'SUPPOSITOIRES'},
-    'drops': {'GTT', 'GTTS', 'GTTE', 'GTTES', 'GOUTTE', 'GOUTTES', 'GOTTE', 'GOUTT', 'COLL', 'COLLYRE', 'COLLYR', 'COLLY'},
+    'drops': {'GT', 'GTES', 'GTT', 'GTTS', 'GTTE', 'GTTES', 'GOUTTE', 'GOUTTES', 'GOTTE', 'GOUTT', 'COLL', 'COLLYRE', 'COLLYR', 'COLLY', 'CY', 'AURIC'},
     'inj': {'INJ', 'INJECTABLE', 'INJECT', 'AMP', 'AMPOULE', 'AMPOULES', 'AB', 'AMPS', 'IV', 'IM', 'SC', 'ING', 'PERF', 'PERFUSION'},
-    'topical': {'CREME', 'CREM', 'CREAM', 'CREAME', 'CR', 'POM', 'POMMADE', 'POMD', 'PDE', 'LOTION', 'BAUME', 'SAVON', 'RUB', 'POT'},
+    'topical': {'CREME', 'CREM', 'CREAM', 'CREAME', 'CR', 'POM', 'POMMADE', 'POMD', 'PDE', 'PMD', 'LOTION', 'BAUME', 'SAVON', 'RUB', 'POT'},
     // «GEL»: a gélule as often as a gel (owner's lists): either, never a syrup or an injection
     'gel': {'GEL'},
-    'sachet': {'SACH', 'SACHET', 'SACHETS', 'SCHT', 'SCHTS', 'SCH', 'SCHET', 'ST', 'SAC', 'SACHT', 'SACHTS', 'STICK', 'STICKS'},
-    'spray': {'SPRAY', 'PULV', 'NASAL', 'AEROSOL', 'INHAL', 'INHALATEUR'},
+    'sachet': {'SACH', 'SACHET', 'SACHETS', 'SCHT', 'SCHTS', 'SCH', 'SCHET', 'ST', 'SAC', 'SACHT', 'SACHTS', 'SACHE', 'STICK', 'STICKS'},
+    'spray': {'SPRAY', 'SPR', 'SPRY', 'PULV', 'NASAL', 'NAS', 'AEROSOL', 'INHAL', 'INHALATEUR'},
     'ovule': {'OVULE', 'OVULES', 'OVUL', 'OVIL', 'OV'},
   };
 
@@ -280,8 +300,16 @@ class _Sig {
     'PHT': 'COLLYRE',
     'DISP': 'DISPERSIBLE',
     'DISPERS': 'DISPERSIBLE',
+    // a laboratory written short (SQR is SQUAR, never a syrup: «ALMEX … 400MG SQR»)
+    'SQR': 'SQUAR',
+    'GOTTL': 'GOTTLAND',
+    'GOTTLA': 'GOTTLAND',
+    'GOTLAND': 'GOTTLAND',
+    'PED': 'ENFANT',
+    'PEDIATRIQUE': 'ENFANT',
+    'RET': 'RETARD',
   };
-  static const _strength = {'FORTE', 'FORT', 'JUNIOR', 'ADULTE', 'ENFANT', 'NOURRISSON', 'PLUS'};
+  static const _strength = {'FORTE', 'FORT', 'JUNIOR', 'ADULTE', 'ENFANT', 'NOURRISSON', 'PLUS', 'LP', 'SR', 'XR', 'RETARD', 'CHRONO', 'DS'};
   static final _noise = {
     'FR',
     'B',
@@ -338,13 +366,16 @@ class _Sig {
     // kept (owner 2026-12-19: 50/500 is never 50/1000)
     s = s.replaceAll(RegExp(r'<[^>]*>'), ' ').replaceAllMapped(RegExp(r'\(([^)]*)\)'), (m) => RegExp(r'\d').hasMatch(m[1]!) ? ' ${m[1]} ' : ' ');
     // box counts: B/30, BT 15, PL 10 (not «B 10/5», a dose)
-    final packRe = RegExp(r'\b(?:B\s*/|BTE?\s*/?|PL\s*/?|PQ\s*/?)\s*(\d+)\b(?!\s*/\s*\d)');
-    final pack = {for (final m in packRe.allMatches(s)) m[1]!};
-    s = s.replaceAll(packRe, ' ');
+    // and «CP/6», «GEL /30», «SACH/15», «B30», «CP/10X10» (not «MG/5ML», a dose)
+    final packRe = RegExp(
+      r'(?:\b(?:B\s*/|B(?!12\b)(?=\d{2})|BTE?\s*/?|PL\s*/?|PQ\s*/?)|\b((?!(?:MG|MCG|UI|G|ML|L)\b)[A-Z]{2,})\s*/)\s*(\d+)(?:\s*[X*]\s*\d+)?\b(?!\s*/\s*\d)(?!\s*(?:MG|MCG|ML|UI|G|%))',
+    );
+    final pack = {for (final m in packRe.allMatches(s)) m[2]!};
+    s = s.replaceAllMapped(packRe, (m) => ' ${m[1] ?? ''} '); // «EFF/40»: the form stays
     s = s.replaceAll(RegExp(r'\b\d{6,}\b'), ' ');
     s = s.replaceAllMapped(RegExp(r'(\d),(\d)'), (m) => '${m[1]}.${m[2]}');
     s = s.replaceAllMapped(RegExp(r'(\d+)MG(\d+)\b'), (m) => '${m[1]}.${m[2]} MG'); // «1MG5» = 1.5 MG
-    s = s.replaceAllMapped(RegExp(r'\b0+(\d)'), (m) => m[1]!); // «025 MG» = 25 MG
+    s = s.replaceAllMapped(RegExp(r'(?<![.\d])\b0+(\d)'), (m) => m[1]!); // «025 MG» = 25 MG
     // one dose written two ways: «1G» = «1000MG», «0.5 G» = «500 MG»
     s = s.replaceAllMapped(RegExp(r'(\d+(?:\.\d+)?)\s*G(?:R|RAMMES?)?\b'), (m) {
       final mg = double.parse(m[1]!) * 1000;
@@ -368,8 +399,11 @@ class _Sig {
         break;
       }
     }
-    // «CP EFF»: an effervescent tablet, not a tablet
-    if (toks.any((t) => _formOf[t] == 'effervescent')) form = 'effervescent';
+    // «CP EFF»: an effervescent tablet, not a tablet; «SUS … SACH»: sachets; «SUS INJ»: an injection
+    for (final f in const ['sachet', 'effervescent']) {
+      if (toks.any((t) => _formOf[t] == f)) form = f;
+    }
+    if (toks.any(const {'INJ', 'INJECTABLE', 'INJECT'}.contains)) form = 'inj'; // not «SOL SC» (a scrub)
     return _Sig(
       [
         for (final t in toks)
@@ -463,12 +497,14 @@ class NameMatcher<T extends Named> {
     if (shared.length == 1 &&
         s.words.length > 1 &&
         ms.words.length > 1 &&
+        !_sameWords(s.words, ms.words) && // «BUC» = «BUCCAL»: one word written two ways
         (s.nums.isEmpty || s.nums.length != ms.nums.length || !s.nums.every(ms.nums.contains))) {
       return false;
     }
     if (!_formsFit(s.form, ms.form)) return false; // injection ≠ sachet, syrup ≠ tablets
     // FORTE / PLUS: one says it, the other must; ENFANT / ADULTE: two different ones differ
-    const power = {'FORTE', 'FORT', 'PLUS'};
+    // FORTE, PLUS, a slow release (LP, SR, RETARD, CHRONO), double strength (DS)
+    const power = {'FORTE', 'FORT', 'PLUS', 'LP', 'SR', 'XR', 'RETARD', 'CHRONO', 'DS'};
     final pa = s.extra.intersection(power), pb = ms.extra.intersection(power);
     if (pa.length != pb.length || !pa.every(pb.contains)) return false;
     final aa = s.extra.difference(power), ab = ms.extra.difference(power);
@@ -501,6 +537,12 @@ class NameMatcher<T extends Named> {
     return leftA.isNotEmpty && leftB.isNotEmpty;
   }
 
+  /// Every word of each is the other's, written its own way.
+  static bool _sameWords(List<String> a, List<String> b) {
+    final onlyA = a.toSet().difference(b.toSet()), onlyB = b.toSet().difference(a.toSet());
+    return onlyA.every((x) => onlyB.any((y) => _sameWord(x, y))) && onlyB.every((y) => onlyA.any((x) => _sameWord(x, y)));
+  }
+
   /// One word written two ways: an abbreviation (NRSS, NOURSS), a typo (BOSTER).
   static bool _sameWord(String x, String y) {
     if (x[0] != y[0]) return false;
@@ -509,7 +551,8 @@ class NameMatcher<T extends Named> {
     for (var j = 0; j < long.length && i < short.length; j++) {
       if (long.codeUnitAt(j) == short.codeUnitAt(i)) i++;
     }
-    if (i == short.length && short.length >= 2) return true;
+    // an abbreviation keeps half the word at least (BUC = BUCCAL, not ANTI = ARTHODONTIC)
+    if (i == short.length && short.length >= 2 && short.length * 2 >= long.length) return true;
     return short.length >= 4 && _distance(x, y) <= 2;
   }
 

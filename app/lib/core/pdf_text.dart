@@ -21,8 +21,14 @@ class PdfText {
   /// Pieces at the same height and close together make a cell.
   static List<PdfCell> _cells(List<_Piece> pieces) {
     // rows first (a few points of difference: one row), then left to right
+    // a word written twice on itself (a bold made by hand: «AMIFER COMP B/30+AMIFER COMP B/30+»): once
+    final kept = <_Piece>[];
+    for (final p in pieces) {
+      if (kept.any((q) => q.text == p.text && (q.x - p.x).abs() < 2 && (q.y - p.y).abs() < 2)) continue;
+      kept.add(p);
+    }
     final rows = <List<_Piece>>[];
-    for (final p in [...pieces]..sort((a, b) => b.y.compareTo(a.y))) {
+    for (final p in kept..sort((a, b) => b.y.compareTo(a.y))) {
       final row = rows.isEmpty ? null : rows.last;
       if (row != null && (row.fold<double>(0, (a, q) => a + q.y) / row.length - p.y).abs() <= p.size * 0.3) {
         row.add(p);
@@ -377,11 +383,58 @@ class _Reader {
         } catch (_) {
           data = Uint8List.fromList(Inflate(data.length > 2 ? data.sublist(2) : data).getBytes());
         }
+      } else if (name == 'ASCII85Decode' || name == 'A85') {
+        data = _ascii85(data); // ReportLab's lists (EUROMED, GC PHARMA): text as ASCII85 then Flate
+      } else if (name == 'ASCIIHexDecode' || name == 'AHx') {
+        data = _asciiHex(data);
       } else {
         return Uint8List(0); // images and the like: not text
       }
     }
     return data;
+  }
+
+  static Uint8List _ascii85(Uint8List b) {
+    final out = BytesBuilder();
+    final group = <int>[];
+    var i = 0;
+    if (b.length > 1 && b[0] == 0x3c && b[1] == 0x7e) i = 2; // «<~»
+    for (; i < b.length; i++) {
+      final c = b[i];
+      if (c == 0x7e) break; // «~>»
+      if (_Lexer._ws(c)) continue;
+      if (c == 0x7a && group.isEmpty) {
+        out.add(const [0, 0, 0, 0]); // «z»
+        continue;
+      }
+      group.add(c - 33);
+      if (group.length == 5) {
+        var v = 0;
+        for (final d in group) {
+          v = v * 85 + d;
+        }
+        out.add([(v >> 24) & 0xff, (v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff]);
+        group.clear();
+      }
+    }
+    if (group.isNotEmpty) {
+      final n = group.length;
+      while (group.length < 5) {
+        group.add(84);
+      }
+      var v = 0;
+      for (final d in group) {
+        v = v * 85 + d;
+      }
+      out.add([(v >> 24) & 0xff, (v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff].sublist(0, n - 1));
+    }
+    return out.toBytes();
+  }
+
+  static Uint8List _asciiHex(Uint8List b) {
+    final hex = latin1.decode(b).replaceAll(RegExp(r'[^0-9A-Fa-f]'), '');
+    final h = hex.length.isOdd ? '${hex}0' : hex;
+    return Uint8List.fromList([for (var i = 0; i < h.length; i += 2) int.parse(h.substring(i, i + 2), radix: 16)]);
   }
 
   Uint8List stream(Object? o) {
@@ -617,8 +670,17 @@ class _Page {
       final f = font;
       if (f == null) return;
       final m = _mul(tm, ctm);
+      final scale = m[0].abs() > 0.0001 ? m[0].abs() : 1;
+      final x = m[4], y = m[5];
+      final sp = f.widths[f.twoBytes ? _spaceCid(f) : 32] ?? (f.dflt > 0 && f.dflt < 900 ? f.dflt : 280);
+      final h = size * (m[3].abs() > 0.0001 ? m[3].abs() : 1);
       final buf = StringBuffer();
-      var adv = 0.0;
+      var adv = 0.0, start = 0.0;
+      void flush() {
+        if (buf.isNotEmpty) pieces.add(_Piece(x + start * scale, y, x + adv * scale, h, buf.toString(), sp / 1000 * size * scale));
+        buf.clear();
+      }
+
       for (final e in parts) {
         if (e is Uint8List) {
           for (final (code, t) in f.decode(e)) {
@@ -626,17 +688,19 @@ class _Page {
             adv += (f.width(code) / 1000 * size + charSp + (t == ' ' ? wordSp : 0)) * hScale;
           }
         } else if (e is num) {
-          // a wide move to the right inside one TJ: a word gap
+          // a very wide move inside one TJ: the next column (CHIVA writes a whole row, both
+          // columns, as one TJ: «… 190 KEMPHOR …»); a wide one: a word gap
+          if (e < -1500 || (e < -600 && RegExp(r'\d\s*$').hasMatch(buf.toString()))) {
+            flush();
+            adv += -e / 1000 * size * hScale;
+            start = adv;
+            continue;
+          }
           if (e < -250 && buf.isNotEmpty && !buf.toString().endsWith(' ')) buf.write(' ');
           adv += -e / 1000 * size * hScale;
         }
       }
-      final scale = m[0].abs() > 0.0001 ? m[0].abs() : 1;
-      final x = m[4], y = m[5];
-      final sp = f.widths[f.twoBytes ? _spaceCid(f) : 32] ?? (f.dflt > 0 && f.dflt < 900 ? f.dflt : 280);
-      if (buf.isNotEmpty) {
-        pieces.add(_Piece(x, y, x + adv * scale, size * (m[3].abs() > 0.0001 ? m[3].abs() : 1), buf.toString(), sp / 1000 * size * scale));
-      }
+      flush();
       tm = [tm[0], tm[1], tm[2], tm[3], tm[4] + adv * tm[0], tm[5] + adv * tm[1]];
     }
 
