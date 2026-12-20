@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/whatsapp.dart';
@@ -5,6 +7,7 @@ import '../data/cart.dart';
 import '../data/catalog.dart';
 import '../data/models.dart';
 import '../data/outbox.dart';
+import '../data/repo.dart';
 import 'offer_sheet.dart';
 import 'theme.dart';
 
@@ -26,6 +29,71 @@ class _CatalogPageState extends State<CatalogPage> {
   /// CAMEC's medicines (owner 2026-12-20: «ظاهرة الفوق جنب الموردين»).
   bool _camec = false;
   CamecShow _show = CamecShow.all;
+
+  /// The shortages list on show (owner 2026-12-20: suggestion 2).
+  bool _short = false;
+
+  /// A search that finds nothing is told to the admin (suggestion 9), once.
+  Timer? _missTimer;
+  String? _missed;
+
+  void _searched(String q) {
+    setState(() {});
+    _missTimer?.cancel();
+    final t = q.trim();
+    if (t.length < 3 || _camec || _short) return;
+    _missTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted || _q.text.trim() != t || t == _missed) return;
+      if (widget.catalog.search(t).isEmpty && widget.catalog.search(t, from: widget.catalog.camecSorted).isEmpty) {
+        _missed = t;
+        Repo.logMiss(t);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _missTimer?.cancel();
+    _q.dispose();
+    super.dispose();
+  }
+
+  /// The shortages available at a supplier go to the order, and off the list.
+  void _shortagesToOrder() {
+    final c = widget.catalog;
+    var added = 0;
+    for (final p in c.shortageList) {
+      if (!c.available(p.id)) continue;
+      if (widget.cart.qtyOf(p.id) == 0) widget.cart.setQty(p.id, c.shortages[p.id]!.clamp(1, 9999).toDouble());
+      c.setShortage(p.id, null).catchError((_) {});
+      added++;
+    }
+    final left = c.shortages.length;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(added == 0 ? 'لا شيء من النواقص متوفر الآن' : 'أُضيف $added دواء للطلبية${left > 0 ? ' · بقي $left غير متوفر' : ''}')),
+    );
+  }
+
+  /// On or off the shortages list.
+  Widget _shortBtn(Product p) {
+    final on = widget.catalog.shortages.containsKey(p.id);
+    return IconButton(
+      tooltip: on ? 'إزالة من النواقص' : 'أضف إلى النواقص',
+      visualDensity: VisualDensity.compact,
+      icon: Icon(on ? Icons.playlist_add_check_rounded : Icons.playlist_add_rounded, color: on ? AppColors.orange : AppColors.muted),
+      onPressed: () async {
+        try {
+          await widget.catalog.setShortage(p.id, on ? null : 1);
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(on ? 'أُزيل من النواقص' : 'أُضيف إلى النواقص')));
+        } catch (_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذّر الحفظ: تحقق من الإنترنت')));
+        }
+      },
+    );
+  }
 
   /// Choose the company shown: all, or one (with its count and its new medicines).
   Future<void> _pickSupplier() async {
@@ -407,10 +475,30 @@ class _CatalogPageState extends State<CatalogPage> {
               if (v) {
                 _supplier = null;
                 _newOnly = false;
+                _short = false;
               }
             }),
           ),
-          if (!_camec && _supplier == null) ...[
+          const SizedBox(width: 8),
+          FilterChip(
+            avatar: Icon(Icons.playlist_add_check_rounded, size: 18, color: _short ? Colors.white : AppColors.orange),
+            label: Text('النواقص (${catalog.shortages.length})'),
+            labelStyle: TextStyle(fontWeight: FontWeight.w800, color: _short ? Colors.white : AppColors.orange),
+            selected: _short,
+            showCheckmark: false,
+            selectedColor: AppColors.orange,
+            side: const BorderSide(color: AppColors.orange),
+            backgroundColor: AppColors.panel,
+            onSelected: (v) => setState(() {
+              _short = v;
+              if (v) {
+                _camec = false;
+                _supplier = null;
+                _newOnly = false;
+              }
+            }),
+          ),
+          if (!_camec && !_short && _supplier == null) ...[
             const SizedBox(width: 8),
             FilterChip(
               avatar: const Icon(Icons.fiber_new_rounded, size: 18, color: AppColors.orange),
@@ -424,7 +512,7 @@ class _CatalogPageState extends State<CatalogPage> {
               onSelected: (v) => setState(() => _newOnly = v),
             ),
           ],
-          if (_supplier != null || _newOnly || _camec) ...[
+          if (_supplier != null || _newOnly || _camec || _short) ...[
             const SizedBox(width: 8),
             ActionChip(
               avatar: const Icon(Icons.close_rounded, size: 18),
@@ -435,6 +523,7 @@ class _CatalogPageState extends State<CatalogPage> {
                 _supplier = null;
                 _newOnly = false;
                 _camec = false;
+                _short = false;
               }),
             ),
           ],
@@ -518,12 +607,13 @@ class _CatalogPageState extends State<CatalogPage> {
     final on = widget.catalog.watches.contains(p.id);
     return Container(
       key: ValueKey(p.id),
-      padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+      padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: AppColors.border)),
       ),
       child: Row(
         children: [
+          _shortBtn(p),
           Expanded(
             child: Column(
               children: [
@@ -586,7 +676,9 @@ class _CatalogPageState extends State<CatalogPage> {
               ),
             );
           }
-          final list = _camec
+          final list = _short
+              ? catalog.search(_q.text, from: catalog.shortageList)
+              : _camec
               ? catalog.camecFilter(catalog.search(_q.text, from: catalog.camecSorted), _show)
               : catalog.filter(catalog.search(_q.text), supplierId: _supplier, newOnly: _newOnly);
           return Column(
@@ -601,7 +693,7 @@ class _CatalogPageState extends State<CatalogPage> {
                           padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
                           child: TextField(
                             controller: _q,
-                            onChanged: (_) => setState(() {}),
+                            onChanged: _searched,
                             decoration: InputDecoration(
                               hintText: 'ابحث عن دواء… (مثال: para 500)',
                               prefixIcon: const Icon(Icons.search_rounded),
@@ -635,10 +727,18 @@ class _CatalogPageState extends State<CatalogPage> {
                                         size: 24,
                                       ),
                                       const SizedBox(width: 10),
-                                      Text(
-                                        '${_camec ? 'أدوية كامك' : 'الأدوية'} (${list.length})',
-                                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                                      Expanded(
+                                        child: Text(
+                                          '${_short ? 'النواقص' : (_camec ? 'أدوية كامك' : 'الأدوية')} (${list.length})',
+                                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                                        ),
                                       ),
+                                      if (_short && list.isNotEmpty)
+                                        FilledButton.icon(
+                                          onPressed: _shortagesToOrder,
+                                          icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
+                                          label: const Text('المتوفر إلى الطلبية'),
+                                        ),
                                     ],
                                   ),
                                 ),
@@ -648,7 +748,11 @@ class _CatalogPageState extends State<CatalogPage> {
                                   child: Padding(
                                     padding: const EdgeInsets.all(24),
                                     child: Text(
-                                      catalog.sorted.isEmpty ? 'لا توجد أدوية بعد: تُضاف من قوائم الموردين.' : 'لا نتيجة',
+                                      _short
+                                          ? 'لا نواقص: اضغط ✚ بجانب أي دواء نفد عندك لتضيفه هنا، ثم حوّلها كلها إلى طلبية.'
+                                          : catalog.sorted.isEmpty
+                                          ? 'لا توجد أدوية بعد: تُضاف من قوائم الموردين.'
+                                          : 'لا نتيجة',
                                       textAlign: TextAlign.center,
                                       style: const TextStyle(color: AppColors.muted),
                                     ),
@@ -696,33 +800,25 @@ class _CatalogPageState extends State<CatalogPage> {
       ),
       child: Column(
         children: [
-          if (camec)
-            Row(
-              children: [
-                const SizedBox(width: 40),
-                Expanded(
-                  child: Column(
-                    children: [
-                      Text(
-                        p.name,
-                        textDirection: TextDirection.ltr,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
-                      ),
-                      _camecTag(p),
-                    ],
-                  ),
+          Row(
+            children: [
+              _shortBtn(p),
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(
+                      p.name,
+                      textDirection: TextDirection.ltr,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
+                    ),
+                    if (camec) _camecTag(p),
+                  ],
                 ),
-                _bell(p),
-              ],
-            )
-          else
-            Text(
-              p.name,
-              textDirection: TextDirection.ltr,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
-            ),
+              ),
+              if (camec) _bell(p) else const SizedBox(width: 40),
+            ],
+          ),
           if (best?.isNew ?? false)
             Container(
               margin: const EdgeInsets.only(top: 3),

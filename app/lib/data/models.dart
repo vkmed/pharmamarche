@@ -3,9 +3,13 @@ import '../core/supplier_file.dart' show Named;
 class Profile {
   final String id, role, name, phone, city;
   final bool approved;
-  const Profile({required this.id, required this.role, required this.name, required this.phone, required this.city, required this.approved});
+
+  /// Role supplier: the supplier it speaks for (owner 2026-12-20: suggestion 7).
+  final String? supplierId;
+  const Profile({required this.id, required this.role, required this.name, required this.phone, required this.city, required this.approved, this.supplierId});
 
   bool get isAdmin => role == 'admin' && approved;
+  bool get isSupplier => role == 'supplier' && approved && supplierId != null;
 
   factory Profile.fromJson(Map<String, dynamic> j) => Profile(
     id: j['id'] as String,
@@ -14,6 +18,7 @@ class Profile {
     phone: j['phone'] as String? ?? '',
     city: j['city'] as String? ?? '',
     approved: j['approved'] as bool? ?? false,
+    supplierId: j['supplier_id'] as String?,
   );
 }
 

@@ -64,9 +64,14 @@ class _OrdersPageState extends State<OrdersPage> {
                 final groups = _groups(o);
                 final total = groups.fold<double>(0, (t, g) => t + g.total);
                 final left = groups.where((g) => !g.sent && g.supplierId != null).length;
+                // where each supplier's part is (owner 2026-12-20: suggestion 8)
+                final status = <String?, String>{
+                  for (final l in (o['order_lines'] as List).cast<Map<String, dynamic>>())
+                    if (l['status'] != null) l['supplier_id'] as String?: l['status'] as String,
+                };
                 final names = [
                   for (final g in groups)
-                    if (g.supplierId != null) widget.catalog.suppliers[g.supplierId]?.label ?? '?',
+                    if (g.supplierId != null) '${widget.catalog.suppliers[g.supplierId]?.label ?? '?'}${statusLabel(status[g.supplierId])}',
                 ];
                 return ListTile(
                   leading: Icon(left == 0 ? Icons.check_circle : Icons.pending, color: left == 0 ? Colors.green : Colors.orange),
@@ -97,3 +102,11 @@ class _OrdersPageState extends State<OrdersPage> {
     );
   }
 }
+
+/// A supplier's word on an order (suggestion 8).
+String statusLabel(String? s) => switch (s) {
+  'received' => ' ✓ استلمها',
+  'ready' => ' 📦 جاهزة',
+  'delivered' => ' 🚚 سُلّمت',
+  _ => '',
+};

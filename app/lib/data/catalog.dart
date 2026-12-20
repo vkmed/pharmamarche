@@ -24,6 +24,9 @@ class Catalog extends ChangeNotifier {
 
   /// The pharmacy's favourites: told when a supplier brings one.
   Set<String> watches = {};
+
+  /// The shortages list (owner 2026-12-20: suggestion 2): medicine → quantity.
+  Map<String, double> shortages = {};
   Map<String, String> productPref = {}; // medicine → its supplier
   List<Product> sorted = [];
 
@@ -98,6 +101,7 @@ class Catalog extends ChangeNotifier {
     }
     camec = {for (final c in ((data['camec'] as List?) ?? const []).cast<List>()) c[0] as String: c[1] as String?};
     watches = {for (final r in (raw['watches'] as List? ?? const []).cast<Map<String, dynamic>>()) r['product_id'] as String};
+    shortages = {for (final r in (raw['shortages'] as List? ?? const []).cast<Map<String, dynamic>>()) r['product_id'] as String: (r['qty'] as num).toDouble()};
     lastLists = {};
     for (final r in rows('lists')) {
       lastLists.putIfAbsent(
@@ -167,6 +171,25 @@ class Catalog extends ChangeNotifier {
         if (watches.contains(p.id)) p,
     ],
   };
+
+  List<Product> get shortageList => [
+    for (final id in shortages.keys)
+      if (products[id] != null) products[id]!,
+  ]..sort((a, b) => (_folded[a.id] ?? '').compareTo(_folded[b.id] ?? ''));
+
+  /// A medicine put on the shortages list, its quantity changed, or taken off (null).
+  Future<void> setShortage(String productId, double? qty) async {
+    final was = shortages[productId];
+    qty == null ? shortages.remove(productId) : shortages[productId] = qty;
+    notifyListeners();
+    try {
+      await Repo.setShortage(productId, qty);
+    } catch (e) {
+      was == null ? shortages.remove(productId) : shortages[productId] = was;
+      notifyListeners();
+      rethrow;
+    }
+  }
 
   /// A favourite kept or let go (told when it arrives).
   Future<void> toggleWatch(String productId) async {

@@ -7,6 +7,7 @@ import 'data/models.dart';
 import 'data/repo.dart';
 import 'ui/home_page.dart';
 import 'ui/login_page.dart';
+import 'ui/supplier_home.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
@@ -97,7 +98,7 @@ class _AccountState extends State<_Account> {
             ),
           );
         }
-        return HomePage(profile: p);
+        return p.isSupplier ? SupplierHome(profile: p) : HomePage(profile: p);
       },
     );
   }

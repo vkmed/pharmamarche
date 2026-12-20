@@ -4,6 +4,7 @@ import '../../data/catalog.dart';
 import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../password_dialog.dart';
+import 'stats_page.dart';
 import 'upload_page.dart';
 
 /// The admin: suppliers (and their lists), accounts.
@@ -14,7 +15,7 @@ class AdminPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('الإدارة'),
@@ -22,13 +23,15 @@ class AdminPage extends StatelessWidget {
             tabs: [
               Tab(text: 'الموردون'),
               Tab(text: 'الحسابات'),
+              Tab(text: 'الإحصاءات'),
             ],
           ),
         ),
         body: TabBarView(
           children: [
             _Suppliers(catalog: catalog),
-            const _Accounts(),
+            _Accounts(catalog: catalog),
+            const StatsPage(),
           ],
         ),
       ),
@@ -137,7 +140,8 @@ class _Suppliers extends StatelessWidget {
 }
 
 class _Accounts extends StatefulWidget {
-  const _Accounts();
+  final Catalog catalog;
+  const _Accounts({required this.catalog});
 
   @override
   State<_Accounts> createState() => _AccountsState();
@@ -145,6 +149,46 @@ class _Accounts extends StatefulWidget {
 
 class _AccountsState extends State<_Accounts> {
   late Future<List<Profile>> _list = Repo.accounts();
+
+  /// A new password, or the account made a pharmacy or a supplier's (suggestion 7).
+  Future<void> _act(Profile p, String v) async {
+    final m = ScaffoldMessenger.of(context);
+    try {
+      if (v == 'password') {
+        final pw = await askNewPassword(context, title: 'كلمة سر جديدة: ${p.name}');
+        if (pw == null) return;
+        await Repo.setPassword(p.id, pw);
+        m.showSnackBar(SnackBar(content: Text('كلمة السر الجديدة لـ ${p.name} محفوظة: أعطها له')));
+      } else if (v == 'pharmacy') {
+        await Repo.setRole(p.id, 'pharmacy', null);
+        m.showSnackBar(SnackBar(content: Text('${p.name}: حساب صيدلية')));
+      } else {
+        final sups = widget.catalog.activeSuppliers;
+        final s = await showModalBottomSheet<Supplier>(
+          context: context,
+          showDragHandle: true,
+          builder: (context) => SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text('${p.name} يتكلم باسم أي مورد؟', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+                ),
+                for (final s in sups) ListTile(leading: const Icon(Icons.storefront_rounded), title: Text(s.label), onTap: () => Navigator.pop(context, s)),
+              ],
+            ),
+          ),
+        );
+        if (s == null) return;
+        await Repo.setRole(p.id, 'supplier', s.id);
+        m.showSnackBar(SnackBar(content: Text('${p.name}: حساب المورد ${s.name} · يفتح التطبيق على طلباته الواردة')));
+      }
+      setState(() => _list = Repo.accounts());
+    } catch (e) {
+      m.showSnackBar(SnackBar(content: Text('تعذّر: $e')));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -161,22 +205,25 @@ class _AccountsState extends State<_Accounts> {
               for (final p in list)
                 SwitchListTile(
                   value: p.approved,
-                  title: Text('${p.name.isEmpty ? '—' : p.name}${p.role == 'admin' ? ' (مدير)' : ''}'),
+                  title: Text(
+                    '${p.name.isEmpty ? '—' : p.name}'
+                    '${p.role == 'admin'
+                        ? ' (مدير)'
+                        : p.role == 'supplier'
+                        ? ' (مورد: ${widget.catalog.suppliers[p.supplierId]?.label ?? '?'})'
+                        : ''}',
+                  ),
                   subtitle: Text('${p.approved ? '✓' : '⏳'}  ${p.phone}  ${p.city}', textDirection: TextDirection.ltr, textAlign: TextAlign.right),
-                  secondary: IconButton(
-                    tooltip: 'كلمة سر جديدة',
-                    icon: Icon(Icons.key_rounded, color: p.approved ? Colors.green : Colors.orange),
-                    onPressed: () async {
-                      final pw = await askNewPassword(context, title: 'كلمة سر جديدة: ${p.name}');
-                      if (pw == null || !context.mounted) return;
-                      final m = ScaffoldMessenger.of(context);
-                      try {
-                        await Repo.setPassword(p.id, pw);
-                        m.showSnackBar(SnackBar(content: Text('كلمة السر الجديدة لـ ${p.name} محفوظة: أعطها له')));
-                      } catch (e) {
-                        m.showSnackBar(SnackBar(content: Text('تعذّر: $e')));
-                      }
-                    },
+                  secondary: PopupMenuButton<String>(
+                    icon: Icon(Icons.more_vert_rounded, color: p.approved ? Colors.green : Colors.orange),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(value: 'password', child: Text('🔑 كلمة سر جديدة')),
+                      if (p.role != 'admin') ...[
+                        const PopupMenuItem(value: 'pharmacy', child: Text('💊 حساب صيدلية')),
+                        const PopupMenuItem(value: 'supplier', child: Text('🏬 حساب مورد…')),
+                      ],
+                    ],
+                    onSelected: (v) => _act(p, v),
                   ),
                   onChanged: p.role == 'admin'
                       ? null

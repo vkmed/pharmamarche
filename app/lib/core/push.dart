@@ -29,6 +29,15 @@ class Push {
     }
   }
 
+  /// A supplier said where the order is: the pharmacy is told.
+  static Future<void> notifyOrder(String orderId) async {
+    try {
+      await Supabase.instance.client.functions.invoke('notify-list', body: {'kind': 'order', 'order_id': orderId});
+    } catch (e) {
+      debugPrint('notify order: $e');
+    }
+  }
+
   /// After a list is published: every pharmacy told. The number told, or why not.
   static Future<String> notifyList(String supplierId) async {
     try {

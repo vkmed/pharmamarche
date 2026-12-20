@@ -44,8 +44,9 @@ class Repo {
       _db.from('product_prefs').select('product_id,supplier_id').eq('pharmacy_id', uid!),
       orders(),
       _db.from('watches').select('product_id').eq('pharmacy_id', uid!),
+      _db.from('shortages').select('product_id,qty').eq('pharmacy_id', uid!),
     ]).timeout(const Duration(seconds: 40));
-    return {'suppliers': r[0], 'data': r[1], 'lists': r[2], 'rank': r[3], 'prefs': r[4], 'orders': r[5], 'watches': r[6]};
+    return {'suppliers': r[0], 'data': r[1], 'lists': r[2], 'rank': r[3], 'prefs': r[4], 'orders': r[5], 'watches': r[6], 'shortages': r[7]};
   }
 
   /// All the rows of a table (the server gives 1000 at a time).
@@ -129,6 +130,30 @@ class Repo {
     }
   }
 
+  /// The shortages list (owner 2026-12-20: suggestion 2): what ran out, ordered later.
+  static Future<void> setShortage(String productId, double? qty) async {
+    if (qty == null) {
+      await _db.from('shortages').delete().eq('pharmacy_id', uid!).eq('product_id', productId);
+    } else {
+      await _db.from('shortages').upsert({'pharmacy_id': uid, 'product_id': productId, 'qty': qty});
+    }
+  }
+
+  /// A search that found nothing: the admin sees what the suppliers lack.
+  static Future<void> logMiss(String q) async {
+    try {
+      await _db.from('search_misses').insert({'pharmacy_id': uid, 'q': q});
+    } catch (_) {}
+  }
+
+  // ---------------------------------------------------------------- the supplier's own account
+
+  /// The orders sent to the supplier signed in.
+  static Future<List<Map<String, dynamic>>> supplierInbox([int days = 30]) async =>
+      ((await _db.rpc('supplier_inbox', params: {'p_days': days})) as List).cast<Map<String, dynamic>>();
+
+  static Future<void> setOrderStatus(String orderId, String status) => _db.rpc('set_order_status', params: {'p_order': orderId, 'p_status': status});
+
   // ---------------------------------------------------------------- orders
 
   /// Saves the order; its lines come back with their ids.
@@ -145,7 +170,7 @@ class Repo {
 
   static Future<List<Map<String, dynamic>>> orders() async => await _db
       .from('orders')
-      .select('id,created_at,order_lines(id,supplier_id,product_id,name,qty,price,sent_at)')
+      .select('id,created_at,order_lines(id,supplier_id,product_id,name,qty,price,sent_at,status,status_at)')
       .eq('pharmacy_id', uid!)
       .order('created_at', ascending: false)
       .limit(100);
@@ -221,6 +246,13 @@ class Repo {
 
   /// A new password for an account that forgot its own (owner 2026-12-20).
   static Future<void> setPassword(String id, String password) => _db.rpc('admin_set_password', params: {'p_user': id, 'p_password': password});
+
+  /// A pharmacy, or a supplier's account (the supplier it speaks for).
+  static Future<void> setRole(String id, String role, String? supplierId) =>
+      _db.from('profiles').update({'role': role, 'supplier_id': supplierId}).eq('id', id);
+
+  /// The admin's figures (suggestion 9).
+  static Future<Map<String, dynamic>> adminStats(int days) async => (await _db.rpc('admin_stats', params: {'p_days': days})) as Map<String, dynamic>;
 
   static Future<void> setApproved(String id, bool v) => _db.from('profiles').update({'approved': v}).eq('id', id);
 

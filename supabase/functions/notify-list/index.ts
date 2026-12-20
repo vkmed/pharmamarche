@@ -54,7 +54,21 @@ Deno.serve(async (req) => {
   if (!auth) return json({ error: "not signed in" }, 401);
   const db = createClient(Deno.env.get("SUPABASE_URL")!, PUBLISHABLE, { global: { headers: { Authorization: auth } } });
 
-  const { supplier_id } = await req.json();
+  const body = await req.json();
+  // a supplier said where an order is (owner 2026-12-20: suggestion 8): its pharmacy is told
+  if (body.kind === "order") {
+    const { data: o, error: oe } = await db.rpc("order_push_plan", { p_order: body.order_id });
+    if (oe) return json({ error: oe.message }, oe.message.includes("not allowed") ? 403 : 500);
+    const { supplier, status, tokens } = o as { supplier: string; status: string; tokens: string[] };
+    const what = ({ received: "استلم طلبيتك", ready: "طلبيتك جاهزة", delivered: "سلّم طلبيتك" } as Record<string, string>)[status] ?? "حدّث طلبيتك";
+    let told = 0;
+    for (const t of tokens) {
+      const r = await push(t, `طلبيتك عند ${supplier}`, what);
+      if (r.ok) told++;
+    }
+    return json({ sent: told, of: tokens.length });
+  }
+  const { supplier_id } = body;
   const { data: plan, error } = await db.rpc("notify_plan", { p_supplier: supplier_id });
   if (error) return json({ error: error.message }, error.message.includes("not allowed") ? 403 : 500);
   const { supplier, fresh, camec, targets, hits } = plan as {
