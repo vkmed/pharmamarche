@@ -51,10 +51,7 @@ Future<String?> pickSupplier(BuildContext context, Catalog catalog, String produ
                   ),
                 const Padding(
                   padding: EdgeInsets.all(16),
-                  child: Text(
-                    'اضغط مطولًا على مورد لتجعله المفضّل لهذا الدواء دائمًا (أو لإلغاء ذلك).',
-                    style: TextStyle(fontSize: 12, color: Colors.black54),
-                  ),
+                  child: Text('اضغط مطولًا على مورد لتجعله المفضّل لهذا الدواء دائمًا (أو لإلغاء ذلك).', style: TextStyle(fontSize: 12, color: Colors.black54)),
                 ),
               ],
             ),

@@ -43,8 +43,9 @@ class Repo {
       _db.from('supplier_prefs').select('supplier_id,rank').eq('pharmacy_id', uid!).order('rank'),
       _db.from('product_prefs').select('product_id,supplier_id').eq('pharmacy_id', uid!),
       orders(),
+      _db.from('watches').select('product_id').eq('pharmacy_id', uid!),
     ]).timeout(const Duration(seconds: 40));
-    return {'suppliers': r[0], 'data': r[1], 'lists': r[2], 'rank': r[3], 'prefs': r[4], 'orders': r[5]};
+    return {'suppliers': r[0], 'data': r[1], 'lists': r[2], 'rank': r[3], 'prefs': r[4], 'orders': r[5], 'watches': r[6]};
   }
 
   /// All the rows of a table (the server gives 1000 at a time).
@@ -116,6 +117,15 @@ class Repo {
       await _db.from('product_prefs').delete().eq('pharmacy_id', uid!).eq('product_id', productId);
     } else {
       await _db.from('product_prefs').upsert({'pharmacy_id': uid, 'product_id': productId, 'supplier_id': supplierId});
+    }
+  }
+
+  /// A CAMEC favourite (owner 2026-12-20): told when a supplier brings it.
+  static Future<void> setWatch(String productId, bool on) async {
+    if (on) {
+      await _db.from('watches').upsert({'pharmacy_id': uid, 'product_id': productId});
+    } else {
+      await _db.from('watches').delete().eq('pharmacy_id', uid!).eq('product_id', productId);
     }
   }
 

@@ -89,11 +89,7 @@ class _AccountState extends State<_Account> {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 24),
-                    FilledButton.icon(
-                      onPressed: () => setState(() => _profile = Repo.profile()),
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('تحديث'),
-                    ),
+                    FilledButton.icon(onPressed: () => setState(() => _profile = Repo.profile()), icon: const Icon(Icons.refresh), label: const Text('تحديث')),
                     TextButton(onPressed: () => Supabase.instance.client.auth.signOut(), child: const Text('تسجيل الخروج')),
                   ],
                 ),

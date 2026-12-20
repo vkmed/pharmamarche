@@ -74,5 +74,14 @@ Deno.serve(async (req) => {
       if (r.gone) await db.from("push_tokens").delete().eq("token", t.token);
     }
   }
-  return json({ sent, of: (targets as unknown[]).length, reasons });
+  // a favourite arrived (owner 2026-12-20: «يرسل لي إشعار أن أماريل أتى»)
+  const { data: hits } = await db.rpc("watch_hits", { p_supplier: supplier_id });
+  let favourites = 0;
+  for (const h of (hits ?? []) as { token: string; names: string[] }[]) {
+    const names = h.names.slice(0, 3).join("، ") + (h.names.length > 3 ? ` و${h.names.length - 3} أخرى` : "");
+    const r = await push(h.token, `وصل من مفضلتك عند ${sup.name}`, names);
+    if (r.ok) favourites++;
+    else if (r.gone) await db.from("push_tokens").delete().eq("token", h.token);
+  }
+  return json({ sent, of: (targets as unknown[]).length, reasons, favourites });
 });

@@ -23,6 +23,10 @@ class _CatalogPageState extends State<CatalogPage> {
   String? _supplier; // one company only (owner 2026-12-19)
   bool _newOnly = false;
 
+  /// CAMEC's medicines (owner 2026-12-20: «ظاهرة الفوق جنب الموردين»).
+  bool _camec = false;
+  CamecShow _show = CamecShow.all;
+
   /// Choose the company shown: all, or one (with its count and its new medicines).
   Future<void> _pickSupplier() async {
     final catalog = widget.catalog;
@@ -38,6 +42,13 @@ class _CatalogPageState extends State<CatalogPage> {
               title: const Text('كل الموردين', style: TextStyle(fontWeight: FontWeight.w800)),
               trailing: _supplier == null ? const Icon(Icons.check_rounded, color: AppColors.primary) : null,
               onTap: () => Navigator.pop(context, ''),
+            ),
+            ListTile(
+              leading: const Icon(Icons.account_balance_rounded, color: AppColors.success),
+              title: const Text('أدوية كامك', style: TextStyle(fontWeight: FontWeight.w800)),
+              subtitle: Text('${catalog.camecSorted.length} دواء · ${catalog.camecSorted.where((p) => catalog.available(p.id)).length} متوفر'),
+              trailing: _camec ? const Icon(Icons.check_rounded, color: AppColors.primary) : null,
+              onTap: () => Navigator.pop(context, 'camec'),
             ),
             for (final sup in catalog.activeSuppliers)
               Builder(
@@ -56,7 +67,12 @@ class _CatalogPageState extends State<CatalogPage> {
         ),
       ),
     );
-    if (picked != null) setState(() => _supplier = picked.isEmpty ? null : picked);
+    if (picked == null) return;
+    setState(() {
+      _camec = picked == 'camec';
+      _supplier = picked.isEmpty || _camec ? null : picked;
+      if (_camec) _newOnly = false;
+    });
   }
 
   /// New lists since the last look (suggestion 7) and cheaper prices for what
@@ -230,17 +246,37 @@ class _CatalogPageState extends State<CatalogPage> {
           ),
           const SizedBox(width: 8),
           FilterChip(
-            avatar: const Icon(Icons.fiber_new_rounded, size: 18, color: AppColors.orange),
-            label: Text('الجديد ($fresh)'),
-            labelStyle: const TextStyle(fontWeight: FontWeight.w800),
-            selected: _newOnly,
+            avatar: Icon(Icons.account_balance_rounded, size: 18, color: _camec ? Colors.white : AppColors.success),
+            label: Text('كامك (${catalog.camecSorted.length})'),
+            labelStyle: TextStyle(fontWeight: FontWeight.w800, color: _camec ? Colors.white : AppColors.success),
+            selected: _camec,
             showCheckmark: false,
-            selectedColor: AppColors.orange.withValues(alpha: 0.15),
-            side: BorderSide(color: _newOnly ? AppColors.orange : AppColors.border),
+            selectedColor: AppColors.success,
+            side: const BorderSide(color: AppColors.success),
             backgroundColor: AppColors.panel,
-            onSelected: (v) => setState(() => _newOnly = v),
+            onSelected: (v) => setState(() {
+              _camec = v;
+              if (v) {
+                _supplier = null;
+                _newOnly = false;
+              }
+            }),
           ),
-          if (_supplier != null || _newOnly) ...[
+          if (!_camec) ...[
+            const SizedBox(width: 8),
+            FilterChip(
+              avatar: const Icon(Icons.fiber_new_rounded, size: 18, color: AppColors.orange),
+              label: Text('الجديد ($fresh)'),
+              labelStyle: const TextStyle(fontWeight: FontWeight.w800),
+              selected: _newOnly,
+              showCheckmark: false,
+              selectedColor: AppColors.orange.withValues(alpha: 0.15),
+              side: BorderSide(color: _newOnly ? AppColors.orange : AppColors.border),
+              backgroundColor: AppColors.panel,
+              onSelected: (v) => setState(() => _newOnly = v),
+            ),
+          ],
+          if (_supplier != null || _newOnly || _camec) ...[
             const SizedBox(width: 8),
             ActionChip(
               avatar: const Icon(Icons.close_rounded, size: 18),
@@ -250,9 +286,114 @@ class _CatalogPageState extends State<CatalogPage> {
               onPressed: () => setState(() {
                 _supplier = null;
                 _newOnly = false;
+                _camec = false;
               }),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  /// CAMEC's medicines: all, at a supplier, at none, the favourites.
+  Widget _camecFilters() {
+    if (!_camec) return const SizedBox();
+    final c = widget.catalog;
+    final all = c.camecSorted;
+    final n = {for (final v in CamecShow.values) v: c.camecFilter(all, v).length};
+    Widget chip(CamecShow v, String label, IconData icon, Color color) => Padding(
+      padding: const EdgeInsetsDirectional.only(end: 8),
+      child: ChoiceChip(
+        avatar: Icon(icon, size: 17, color: color),
+        label: Text('$label (${n[v]})'),
+        labelStyle: const TextStyle(fontWeight: FontWeight.w700),
+        selected: _show == v,
+        showCheckmark: false,
+        selectedColor: color.withValues(alpha: 0.15),
+        side: BorderSide(color: _show == v ? color : AppColors.border),
+        backgroundColor: AppColors.panel,
+        onSelected: (_) => setState(() => _show = v),
+      ),
+    );
+    return SizedBox(
+      height: 44,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        children: [
+          chip(CamecShow.all, 'الكل', Icons.apps_rounded, AppColors.primary),
+          chip(CamecShow.available, 'متوفر عند الموردين', Icons.check_circle_rounded, AppColors.success),
+          chip(CamecShow.missing, 'غير متوفر', Icons.remove_circle_outline_rounded, AppColors.muted),
+          chip(CamecShow.watched, 'المفضلة', Icons.notifications_active_rounded, Colors.amber.shade700),
+        ],
+      ),
+    );
+  }
+
+  /// A CAMEC favourite: told when a supplier brings it (owner 2026-12-20: «أماريل أتى»).
+  Widget _bell(Product p) {
+    final on = widget.catalog.watches.contains(p.id);
+    return IconButton(
+      tooltip: on ? 'إزالة من المفضلة' : 'المفضلة: نبّهني عندما يأتي به مورد',
+      visualDensity: VisualDensity.compact,
+      icon: Icon(on ? Icons.notifications_active_rounded : Icons.notifications_none_rounded, color: on ? Colors.amber.shade700 : AppColors.muted),
+      onPressed: () async {
+        try {
+          await widget.catalog.toggleWatch(p.id);
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(on ? 'أُزيل من المفضلة' : 'في المفضلة: يصلك إشعار عندما يأتي به مورد')));
+        } catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذّر الحفظ: تحقق من الإنترنت')));
+        }
+      },
+    );
+  }
+
+  Widget _camecTag(Product p) {
+    final lab = widget.catalog.camec[p.id];
+    return Container(
+      margin: const EdgeInsets.only(top: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+      decoration: BoxDecoration(color: AppColors.success.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+      child: Text(
+        'كامك${lab == null || lab.isEmpty ? '' : ' · \u2068$lab\u2069'}',
+        style: const TextStyle(color: AppColors.success, fontSize: 11.5, fontWeight: FontWeight.w800),
+      ),
+    );
+  }
+
+  /// A CAMEC medicine no supplier has: its name, its lab, the favourite.
+  Widget _missingRow(Product p) {
+    final on = widget.catalog.watches.contains(p.id);
+    return Container(
+      key: ValueKey(p.id),
+      padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.border)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              children: [
+                Text(
+                  p.name,
+                  textDirection: TextDirection.ltr,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.muted),
+                ),
+                _camecTag(p),
+                const SizedBox(height: 3),
+                Text(
+                  on ? 'غير متوفر · يصلك إشعار عندما يأتي به مورد' : 'غير متوفر عند الموردين',
+                  style: TextStyle(color: on ? Colors.amber.shade800 : AppColors.muted, fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+          _bell(p),
         ],
       ),
     );
@@ -278,7 +419,9 @@ class _CatalogPageState extends State<CatalogPage> {
               ),
             );
           }
-          final list = catalog.filter(catalog.search(_q.text), supplierId: _supplier, newOnly: _newOnly);
+          final list = _camec
+              ? catalog.camecFilter(catalog.search(_q.text, from: catalog.camecSorted), _show)
+              : catalog.filter(catalog.search(_q.text), supplierId: _supplier, newOnly: _newOnly);
           return Column(
             children: [
               Expanded(
@@ -302,6 +445,7 @@ class _CatalogPageState extends State<CatalogPage> {
                       ),
                       SliverToBoxAdapter(child: _offline()),
                       SliverToBoxAdapter(child: _filters()),
+                      SliverToBoxAdapter(child: _camecFilters()),
                       SliverToBoxAdapter(child: _alerts()),
                       SliverPadding(
                         padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
@@ -318,9 +462,16 @@ class _CatalogPageState extends State<CatalogPage> {
                                   padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
                                   child: Row(
                                     children: [
-                                      const Icon(Icons.inventory_2_rounded, color: AppColors.primary, size: 24),
+                                      Icon(
+                                        _camec ? Icons.account_balance_rounded : Icons.inventory_2_rounded,
+                                        color: _camec ? AppColors.success : AppColors.primary,
+                                        size: 24,
+                                      ),
                                       const SizedBox(width: 10),
-                                      Text('الأدوية (${list.length})', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+                                      Text(
+                                        '${_camec ? 'أدوية كامك' : 'الأدوية'} (${list.length})',
+                                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -357,6 +508,8 @@ class _CatalogPageState extends State<CatalogPage> {
   /// One medicine: its name, the supplier chosen and its price, the quantity.
   Widget _row(Product p) {
     final catalog = widget.catalog;
+    if (!catalog.available(p.id)) return _missingRow(p);
+    final camec = catalog.isCamec(p.id);
     final cart = widget.cart;
     final line = cart.lines[p.id];
     // one company shown: its own offer; else the one the order takes
@@ -376,12 +529,33 @@ class _CatalogPageState extends State<CatalogPage> {
       ),
       child: Column(
         children: [
-          Text(
-            p.name,
-            textDirection: TextDirection.ltr,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
-          ),
+          if (camec)
+            Row(
+              children: [
+                const SizedBox(width: 40),
+                Expanded(
+                  child: Column(
+                    children: [
+                      Text(
+                        p.name,
+                        textDirection: TextDirection.ltr,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
+                      ),
+                      _camecTag(p),
+                    ],
+                  ),
+                ),
+                _bell(p),
+              ],
+            )
+          else
+            Text(
+              p.name,
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
+            ),
           if (best?.isNew ?? false)
             Container(
               margin: const EdgeInsets.only(top: 3),

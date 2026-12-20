@@ -16,6 +16,14 @@ class Catalog extends ChangeNotifier {
   Map<String, List<Offer>> offersOf = {}; // product → its suppliers' offers
   Map<String, PriceList> lastLists = {};
   List<String> rank = []; // preferred suppliers, first is best
+
+  /// CAMEC's medicines (owner 2026-12-20: the state's, «Monopole»), each with
+  /// its lab; all of them, those no supplier has too.
+  Map<String, String?> camec = {};
+  List<Product> camecSorted = [];
+
+  /// The pharmacy's favourites: told when a supplier brings one.
+  Set<String> watches = {};
   Map<String, String> productPref = {}; // medicine → its supplier
   List<Product> sorted = [];
 
@@ -88,6 +96,8 @@ class Catalog extends ChangeNotifier {
       if (!(suppliers[sid]?.active ?? false)) continue;
       offersOf.putIfAbsent(o[1] as String, () => []).add(Offer(sid, o[1] as String, o[2] as String, (o[3] as num?)?.toDouble(), isNew: o[4] as bool? ?? false));
     }
+    camec = {for (final c in ((data['camec'] as List?) ?? const []).cast<List>()) c[0] as String: c[1] as String?};
+    watches = {for (final r in (raw['watches'] as List? ?? const []).cast<Map<String, dynamic>>()) r['product_id'] as String};
     lastLists = {};
     for (final r in rows('lists')) {
       lastLists.putIfAbsent(
@@ -127,6 +137,45 @@ class Catalog extends ChangeNotifier {
       for (final p in products.values)
         if (offersOf.containsKey(p.id)) p,
     ]..sort((a, b) => _folded[a.id]!.compareTo(_folded[b.id]!));
+    camecSorted = [
+      for (final id in camec.keys)
+        if (products[id] != null) products[id]!,
+    ]..sort((a, b) => _folded[a.id]!.compareTo(_folded[b.id]!));
+  }
+
+  bool isCamec(String productId) => camec.containsKey(productId);
+  bool available(String productId) => offersOf[productId]?.isNotEmpty ?? false;
+
+  /// CAMEC's medicines on show: all, those a supplier has, those none has,
+  /// the favourites.
+  List<Product> camecFilter(List<Product> list, CamecShow show) => switch (show) {
+    CamecShow.all => list,
+    CamecShow.available => [
+      for (final p in list)
+        if (available(p.id)) p,
+    ],
+    CamecShow.missing => [
+      for (final p in list)
+        if (!available(p.id)) p,
+    ],
+    CamecShow.watched => [
+      for (final p in list)
+        if (watches.contains(p.id)) p,
+    ],
+  };
+
+  /// A favourite kept or let go (told when it arrives).
+  Future<void> toggleWatch(String productId) async {
+    final on = !watches.contains(productId);
+    on ? watches.add(productId) : watches.remove(productId);
+    notifyListeners();
+    try {
+      await Repo.setWatch(productId, on);
+    } catch (e) {
+      on ? watches.remove(productId) : watches.add(productId);
+      notifyListeners();
+      rethrow;
+    }
   }
 
   /// Medicines ordered before that a supplier now sells cheaper (suggestion 1).
@@ -242,11 +291,12 @@ class Catalog extends ChangeNotifier {
       .replaceAll('ç', 'c');
 
   /// Every word typed is in the name («para 500» finds «PARACETAMOL 500MG»).
-  List<Product> search(String q) {
+  List<Product> search(String q, {List<Product>? from}) {
+    final all = from ?? sorted;
     final words = fold(q).split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    if (words.isEmpty) return sorted;
+    if (words.isEmpty) return all;
     return [
-      for (final p in sorted)
+      for (final p in all)
         if (words.every((_folded[p.id] ?? fold(p.name)).contains)) p,
     ];
   }
@@ -267,3 +317,5 @@ class Catalog extends ChangeNotifier {
     await Repo.setProductPref(productId, supplierId);
   }
 }
+
+enum CamecShow { all, available, missing, watched }
