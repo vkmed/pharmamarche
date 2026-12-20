@@ -274,6 +274,9 @@ class _Sig {
 
   /// One word, the suppliers' ways of writing it.
   static const _alias = {
+    // labs written short (owner 2026-12-20: DENK, AURA, PHILCO, CREAT are labs)
+    'CRE': 'CREAT',
+    'CREA': 'CREAT',
     'NRSS': 'NOURRISSON',
     'NOUR': 'NOURRISSON',
     'NOURS': 'NOURRISSON',

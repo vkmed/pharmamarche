@@ -70,6 +70,12 @@ void main() {
     expect(same('AMLODIPINE SHEFA 5MG B/60 CP', 'AMLODIPINE 5MG B/60 CP AURA'), isFalse);
     expect(same('AMLODIPINE SHEFA 5MG B/60 CP', 'AMLION 5MG B/60 AMLODIPINE'), isFalse);
     expect(same('AMOXICILLINE 500MG GELULE B/12 BASI', 'AMOXICILLINE 500MG GEL B/12 AURA'), isFalse);
+    // CRE is CREAT; a lab on one side only is asked, never taken (owner 2026-12-20)
+    expect(same('COTRIM CRE 480 CP BL10X10', 'COTRIM 480MG CP PLQ/10 CREAT'), isTrue);
+    bool taken(String a, String b) => NameMatcher<Product>([Product('x', b)]).match(a).$1 != null;
+    expect(taken('METHYLDOPA 250 MG CP CREAT PL/10', 'METHYLDOPA 250MG PL'), isFalse);
+    expect(taken('AMPICILLINE 1G INJ PHILCO', 'AMPICILLINE 1G AI B/1 INJECTABLE'), isFalse);
+    expect(taken('COTRIM CRE 480 CP BL10X10', 'COTRIM 480MG CP PLQ/10 CREAT'), isTrue);
     // digits before the name: a substitute (owner 2026-12-19)
     expect(same('333333BETADINE ROUGE LABODINE 125ML SOL SC', 'BETADINE ROUGE 125ML'), isFalse);
     expect(same('333333BETADINE ROUGE LABODINE 125ML SOL SC', 'BETADINE ROUGE LABODINE 125ML SOL SCRUB 4'), isTrue);
