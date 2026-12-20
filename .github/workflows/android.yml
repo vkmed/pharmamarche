@@ -28,7 +28,8 @@ jobs:
       - run: flutter test
       - name: Build the APK
         run: |
-          flutter build apk --release --build-number=$(date -u +%y%m%d%H%M)
+          # Android allows at most 2100000000: minutes since 2026 instead of yymmddHHMM
+          flutter build apk --release --build-number=$(( ($(date -u +%s) - 1767225600) / 60 ))
       - uses: actions/upload-artifact@v4
         with:
           name: PharmaMarche-apk
