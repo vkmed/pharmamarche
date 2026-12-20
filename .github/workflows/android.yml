@@ -5,6 +5,9 @@ name: Android
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -34,3 +37,12 @@ jobs:
         with:
           name: PharmaMarche-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
+      # a link to open on the phone (owner 2026-12-20): the release «android»,
+      # its APK replaced by each build
+      - name: Put the APK on the release «android»
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk PharmaMarche.apk
+          gh release view android >/dev/null 2>&1 || gh release create android --prerelease --title "PharmaMarché Android" --notes "آخر نسخة أندرويد"
+          gh release upload android PharmaMarche.apk --clobber
