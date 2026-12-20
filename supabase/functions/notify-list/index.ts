@@ -41,51 +41,53 @@ async function push(token: string, title: string, body: string): Promise<{ ok: b
   return { ok: false, gone: r.status === 410 || reason === "BadDeviceToken" || reason === "Unregistered", reason };
 }
 
+// the app's public key: the database checks the admin by its own sign-in
+// (the server key could not read the profile: every call was refused, 403)
+const PUBLISHABLE = "sb_publishable_aAMRwMPTbps1cVfT69fEkw_Os5uaM_E";
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   for (const k of ["APNS_KEY_P8", "APNS_KEY_ID", "APNS_TEAM_ID"]) {
     if (!Deno.env.get(k)) return json({ error: `secret ${k} is missing` }, 500);
   }
-  const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-  // only the admin tells the pharmacies
-  const jwtIn = (req.headers.get("authorization") ?? "").replace(/^bearer /i, "");
-  const { data: who } = await db.auth.getUser(jwtIn);
-  if (!who?.user) return json({ error: "not signed in" }, 401);
-  const { data: me } = await db.from("profiles").select("role,approved").eq("id", who.user.id).single();
-  if (!(me?.role === "admin" && me?.approved)) return json({ error: "not allowed" }, 403);
+  const auth = req.headers.get("authorization") ?? "";
+  if (!auth) return json({ error: "not signed in" }, 401);
+  const db = createClient(Deno.env.get("SUPABASE_URL")!, PUBLISHABLE, { global: { headers: { Authorization: auth } } });
 
   const { supplier_id } = await req.json();
-  const { data: sup } = await db.from("suppliers").select("name").eq("id", supplier_id).single();
-  if (!sup) return json({ error: "no such supplier" }, 404);
-  const { count: fresh } = await db.from("offers").select("*", { count: "exact", head: true }).eq("supplier_id", supplier_id).eq("is_new", true);
-  // CAMEC's medicines this list brought (owner 2026-12-20: «ياتي به اشعار ويظهر»)
-  const { count: camec } = await db.from("offers").select("product_id, products!inner(camec)", { count: "exact", head: true })
-    .eq("supplier_id", supplier_id).eq("arrived", true).eq("products.camec", true);
-  const { data: targets, error } = await db.rpc("push_targets", { p_supplier: supplier_id });
-  if (error) return json({ error: error.message }, 500);
+  const { data: plan, error } = await db.rpc("notify_plan", { p_supplier: supplier_id });
+  if (error) return json({ error: error.message }, error.message.includes("not allowed") ? 403 : 500);
+  const { supplier, fresh, camec, targets, hits } = plan as {
+    supplier: string;
+    fresh: number;
+    camec: number;
+    targets: { token: string; drops: number }[];
+    hits: { token: string; names: string[] }[];
+  };
+  if (!supplier) return json({ error: "no such supplier" }, 404);
 
-  const title = `قائمة جديدة من ${sup.name}`;
+  const title = `قائمة جديدة من ${supplier}`;
   let sent = 0;
   const reasons: Record<string, number> = {};
-  for (const t of targets as { token: string; drops: number }[]) {
+  for (const t of targets) {
     const parts = [fresh ? `${fresh} دواء جديد` : "الأسعار محدّثة"];
+    // CAMEC's medicines this list brought (owner 2026-12-20: «ياتي به اشعار ويظهر»)
     if (camec) parts.push(`وصل ${camec} من أدوية كامك`);
     if (t.drops > 0) parts.push(`انخفض سعر ${t.drops} دواء طلبته سابقًا`);
     const r = await push(t.token, title, parts.join(" · "));
     if (r.ok) sent++;
     else {
       reasons[r.reason ?? "?"] = (reasons[r.reason ?? "?"] ?? 0) + 1;
-      if (r.gone) await db.from("push_tokens").delete().eq("token", t.token);
+      if (r.gone) await db.rpc("drop_push_token", { p_token: t.token });
     }
   }
   // a favourite arrived (owner 2026-12-20: «يرسل لي إشعار أن أماريل أتى»)
-  const { data: hits } = await db.rpc("watch_hits", { p_supplier: supplier_id });
   let favourites = 0;
-  for (const h of (hits ?? []) as { token: string; names: string[] }[]) {
+  for (const h of hits) {
     const names = h.names.slice(0, 3).join("، ") + (h.names.length > 3 ? ` و${h.names.length - 3} أخرى` : "");
-    const r = await push(h.token, `وصل من مفضلتك عند ${sup.name}`, names);
+    const r = await push(h.token, `وصل من مفضلتك عند ${supplier}`, names);
     if (r.ok) favourites++;
-    else if (r.gone) await db.from("push_tokens").delete().eq("token", h.token);
+    else if (r.gone) await db.rpc("drop_push_token", { p_token: h.token });
   }
-  return json({ sent, of: (targets as unknown[]).length, reasons, favourites });
+  return json({ sent, of: targets.length, reasons, favourites });
 });
