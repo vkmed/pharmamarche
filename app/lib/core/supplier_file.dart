@@ -203,6 +203,14 @@ class _Sig {
     'MINAPHARM',
     'SEDICO',
     'PHARMA5',
+    // owner 2026-12-20: «نعم أضف المختبرات»
+    'NORMON',
+    'EXPHAR',
+    'FERRER',
+    'FRILAB',
+    'FRATER',
+    'RAZES',
+    'DAFRA',
   };
 
   /// Each pharmaceutical form and the ways the suppliers write it (owner

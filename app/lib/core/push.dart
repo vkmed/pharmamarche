@@ -29,6 +29,15 @@ class Push {
     }
   }
 
+  /// A pharmacy sent its order to a supplier (owner 2026-12-20): the supplier's accounts are told.
+  static Future<void> notifySupplier(String orderId, String supplierId) async {
+    try {
+      await Supabase.instance.client.functions.invoke('notify-list', body: {'kind': 'new_order', 'order_id': orderId, 'supplier_id': supplierId});
+    } catch (e) {
+      debugPrint('notify supplier: $e');
+    }
+  }
+
   /// A supplier said where the order is: the pharmacy is told.
   static Future<void> notifyOrder(String orderId) async {
     try {

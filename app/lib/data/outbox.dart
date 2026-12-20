@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/push.dart';
 import '../core/store.dart';
 import 'repo.dart';
 
@@ -61,6 +62,7 @@ class Outbox {
     }
     try {
       await Repo.markSent(orderId, supplierId);
+      if (supplierId != null) Push.notifySupplier(orderId, supplierId);
     } catch (_) {
       (box['sent'] as List).add({'order': orderId, 'supplier': supplierId, 'at': at});
       await _write(box);
@@ -96,6 +98,7 @@ class Outbox {
     for (final m in sent) {
       try {
         await Repo.markSent(m['order'] as String, m['supplier'] as String?, DateTime.parse(m['at'] as String));
+        if (m['supplier'] != null) Push.notifySupplier(m['order'] as String, m['supplier'] as String);
       } catch (_) {
         keepSent.add(m);
       }

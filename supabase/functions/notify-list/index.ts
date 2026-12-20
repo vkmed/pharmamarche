@@ -68,6 +68,18 @@ Deno.serve(async (req) => {
     }
     return json({ sent: told, of: tokens.length });
   }
+  // a pharmacy sent its order to a supplier (owner 2026-12-20): the supplier is told
+  if (body.kind === "new_order") {
+    const { data: o, error: oe } = await db.rpc("new_order_plan", { p_order: body.order_id, p_supplier: body.supplier_id });
+    if (oe) return json({ error: oe.message }, oe.message.includes("not allowed") ? 403 : 500);
+    const { pharmacy, lines, tokens } = o as { pharmacy: string; lines: number; tokens: string[] };
+    let told = 0;
+    for (const t of tokens) {
+      const r = await push(t, "طلبية جديدة", `${pharmacy}: ${lines} صنف`);
+      if (r.ok) told++;
+    }
+    return json({ sent: told, of: tokens.length });
+  }
   const { supplier_id } = body;
   const { data: plan, error } = await db.rpc("notify_plan", { p_supplier: supplier_id });
   if (error) return json({ error: error.message }, error.message.includes("not allowed") ? 403 : 500);
