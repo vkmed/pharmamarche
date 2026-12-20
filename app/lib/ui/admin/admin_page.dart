@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/catalog.dart';
 import '../../data/models.dart';
 import '../../data/repo.dart';
+import '../password_dialog.dart';
 import 'upload_page.dart';
 
 /// The admin: suppliers (and their lists), accounts.
@@ -161,8 +162,22 @@ class _AccountsState extends State<_Accounts> {
                 SwitchListTile(
                   value: p.approved,
                   title: Text('${p.name.isEmpty ? '—' : p.name}${p.role == 'admin' ? ' (مدير)' : ''}'),
-                  subtitle: Text('${p.phone}  ${p.city}', textDirection: TextDirection.ltr, textAlign: TextAlign.right),
-                  secondary: Icon(p.approved ? Icons.verified : Icons.hourglass_top, color: p.approved ? Colors.green : Colors.orange),
+                  subtitle: Text('${p.approved ? '✓' : '⏳'}  ${p.phone}  ${p.city}', textDirection: TextDirection.ltr, textAlign: TextAlign.right),
+                  secondary: IconButton(
+                    tooltip: 'كلمة سر جديدة',
+                    icon: Icon(Icons.key_rounded, color: p.approved ? Colors.green : Colors.orange),
+                    onPressed: () async {
+                      final pw = await askNewPassword(context, title: 'كلمة سر جديدة: ${p.name}');
+                      if (pw == null || !context.mounted) return;
+                      final m = ScaffoldMessenger.of(context);
+                      try {
+                        await Repo.setPassword(p.id, pw);
+                        m.showSnackBar(SnackBar(content: Text('كلمة السر الجديدة لـ ${p.name} محفوظة: أعطها له')));
+                      } catch (e) {
+                        m.showSnackBar(SnackBar(content: Text('تعذّر: $e')));
+                      }
+                    },
+                  ),
                   onChanged: p.role == 'admin'
                       ? null
                       : (v) async {

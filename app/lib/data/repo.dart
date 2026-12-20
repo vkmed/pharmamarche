@@ -219,6 +219,9 @@ class Repo {
     for (final r in await _db.from('profiles').select().order('created_at', ascending: false)) Profile.fromJson(r),
   ];
 
+  /// A new password for an account that forgot its own (owner 2026-12-20).
+  static Future<void> setPassword(String id, String password) => _db.rpc('admin_set_password', params: {'p_user': id, 'p_password': password});
+
   static Future<void> setApproved(String id, bool v) => _db.from('profiles').update({'approved': v}).eq('id', id);
 
   static Future<void> renameProduct(String id, String name) => _db.from('products').update({'name': name}).eq('id', id);

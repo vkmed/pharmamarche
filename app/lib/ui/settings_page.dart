@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/catalog.dart';
 import '../data/models.dart';
+import 'password_dialog.dart';
 
 /// The preferred suppliers, in order, and the medicines with their own supplier.
 class SettingsPage extends StatefulWidget {
@@ -107,6 +108,21 @@ class _SettingsPageState extends State<SettingsPage> {
                 leading: const Icon(Icons.local_pharmacy),
                 title: Text(widget.profile.name),
                 subtitle: Text('${widget.profile.phone}  ${widget.profile.city}', textDirection: TextDirection.ltr, textAlign: TextAlign.right),
+              ),
+              ListTile(
+                leading: const Icon(Icons.key_rounded),
+                title: const Text('تغيير كلمة السر'),
+                onTap: () async {
+                  final pw = await askNewPassword(context);
+                  if (pw == null || !context.mounted) return;
+                  final m = ScaffoldMessenger.of(context);
+                  try {
+                    await Supabase.instance.client.auth.updateUser(UserAttributes(password: pw));
+                    m.showSnackBar(const SnackBar(content: Text('تم تغيير كلمة السر')));
+                  } catch (e) {
+                    m.showSnackBar(SnackBar(content: Text('تعذّر التغيير: $e')));
+                  }
+                },
               ),
               ListTile(leading: const Icon(Icons.logout), title: const Text('تسجيل الخروج'), onTap: () => Supabase.instance.client.auth.signOut()),
               const SizedBox(height: 24),
