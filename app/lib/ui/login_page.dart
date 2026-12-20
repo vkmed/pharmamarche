@@ -62,7 +62,9 @@ class _LoginPageState extends State<LoginPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(Icons.local_pharmacy, size: 64, color: t.colorScheme.primary),
+                  Center(
+                    child: ClipRRect(borderRadius: BorderRadius.circular(22), child: Image.asset('assets/logo.png', width: 96, height: 96)),
+                  ),
                   const SizedBox(height: 8),
                   Text(
                     'PharmaMarché',
