@@ -106,93 +106,153 @@ class _CatalogPageState extends State<CatalogPage> {
     );
   }
 
-  Widget _alerts() {
+  /// What is waiting to be seen (owner 2026-12-20: «تجتمع فوق في شبه جرس»):
+  /// new lists, CAMEC medicines they brought, cheaper prices.
+  int get _alertCount {
+    final c = widget.catalog;
+    final fresh = c.freshLists;
+    final camecIn = fresh.isEmpty ? 0 : c.camecFilter(c.camecSorted, CamecShow.fresh).length;
+    return fresh.length + (camecIn > 0 ? 1 : 0) + (c.priceDrops.isNotEmpty ? 1 : 0);
+  }
+
+  /// One supplier on show, and only what its last list brought.
+  void _showSupplier(String id, {bool newOnly = true}) => setState(() {
+    _supplier = id;
+    _camec = false;
+    _newOnly = newOnly && widget.catalog.countOf(id).$2 > 0;
+  });
+
+  Future<void> _openAlerts() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.6,
+        builder: (context, scroll) => ListenableBuilder(
+          listenable: widget.catalog,
+          builder: (context, _) => ListView(controller: scroll, padding: const EdgeInsets.only(bottom: 24), children: _alerts(() => Navigator.pop(context))),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _alerts(VoidCallback close) {
     final catalog = widget.catalog;
     final fresh = catalog.freshLists;
     final drops = catalog.priceDrops;
     // CAMEC's medicines a new list brought (owner 2026-12-20: «ياتي به اشعار ويظهر»)
-    final camecIn = fresh.isEmpty ? 0 : catalog.camecFilter(catalog.camecSorted, CamecShow.fresh).length;
-    if (fresh.isEmpty && drops.isEmpty) return const SizedBox();
-    Widget card({required Color color, required IconData icon, required Widget child, Widget? action}) => Container(
-      margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-      decoration: BoxDecoration(
+    final camecIn = catalog.camecFilter(catalog.camecSorted, CamecShow.fresh).length;
+    final lists = [
+      for (final l in catalog.lastLists.values)
+        if (catalog.suppliers[l.supplierId]?.active ?? false) l,
+    ]..sort((a, b) => b.uploadedAt.compareTo(a.uploadedAt));
+    Widget card({required Color color, required IconData icon, required String text, VoidCallback? onTap}) => Padding(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+      child: Material(
         color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: color),
-          const SizedBox(width: 10),
-          Expanded(child: child),
-          ?action,
-        ],
-      ),
-    );
-    return Column(
-      children: [
-        if (fresh.isNotEmpty)
-          card(
-            color: AppColors.primary,
-            icon: Icons.campaign_rounded,
-            action: IconButton(tooltip: 'تم', icon: const Icon(Icons.close_rounded, size: 20), onPressed: catalog.markListsSeen),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: color.withValues(alpha: 0.35)),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+            child: Row(
               children: [
-                const Text('قوائم جديدة', style: TextStyle(fontWeight: FontWeight.w800)),
-                for (final l in fresh)
-                  InkWell(
-                    onTap: () => setState(() {
-                      _supplier = l.supplierId;
-                      _newOnly = catalog.countOf(l.supplierId).$2 > 0;
-                    }),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Text(
-                        '${catalog.suppliers[l.supplierId]?.label ?? ''}: ${l.lineCount} دواء'
-                        '${catalog.countOf(l.supplierId).$2 > 0 ? ' · ${catalog.countOf(l.supplierId).$2} جديد' : ''}  ‹ عرض',
-                        style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.w700),
-                      ),
-                    ),
+                Icon(icon, color: color),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    text,
+                    style: TextStyle(fontWeight: FontWeight.w800, color: color),
                   ),
+                ),
+                if (onTap != null) const Icon(Icons.chevron_left_rounded),
               ],
             ),
           ),
-        if (camecIn > 0)
-          InkWell(
-            onTap: () => setState(() {
+        ),
+      ),
+    );
+    String when(DateTime d) => '${d.day}/${d.month} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 10, 4),
+        child: Row(
+          children: [
+            const Expanded(
+              child: Text('التنبيهات', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+            ),
+            if (fresh.isNotEmpty)
+              TextButton(
+                onPressed: () {
+                  catalog.markListsSeen();
+                  close();
+                },
+                child: const Text('تمت المشاهدة'),
+              ),
+          ],
+        ),
+      ),
+      if (camecIn > 0)
+        card(
+          color: AppColors.success,
+          icon: Icons.account_balance_rounded,
+          text: 'وصل $camecIn دواء من أدوية كامك',
+          onTap: () {
+            close();
+            setState(() {
               _camec = true;
               _show = CamecShow.fresh;
               _supplier = null;
               _newOnly = false;
-            }),
-            child: card(
-              color: AppColors.success,
-              icon: Icons.account_balance_rounded,
-              action: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.chevron_left_rounded)),
-              child: Text(
-                'وصل $camecIn دواء من أدوية كامك',
-                style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.success),
+            });
+          },
+        ),
+      if (drops.isNotEmpty)
+        card(
+          color: AppColors.success,
+          icon: Icons.trending_down_rounded,
+          text: 'انخفض سعر ${drops.length} دواء طلبته سابقًا',
+          onTap: () {
+            close();
+            _showDrops();
+          },
+        ),
+      const Padding(
+        padding: EdgeInsets.fromLTRB(18, 18, 18, 4),
+        child: Text(
+          'آخر قائمة لكل مورد',
+          style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.muted),
+        ),
+      ),
+      for (final l in lists)
+        Builder(
+          builder: (context) {
+            final unseen = fresh.contains(l);
+            final n = catalog.countOf(l.supplierId).$2;
+            return ListTile(
+              leading: Badge(
+                isLabelVisible: unseen,
+                smallSize: 10,
+                child: Icon(Icons.description_rounded, color: unseen ? AppColors.primary : AppColors.muted),
               ),
-            ),
-          ),
-        if (drops.isNotEmpty)
-          InkWell(
-            onTap: _showDrops,
-            child: card(
-              color: AppColors.success,
-              icon: Icons.trending_down_rounded,
-              action: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.chevron_left_rounded)),
-              child: Text(
-                'انخفض سعر ${drops.length} دواء طلبته سابقًا',
-                style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.success),
-              ),
-            ),
-          ),
-      ],
-    );
+              title: Text(catalog.suppliers[l.supplierId]?.label ?? '', style: TextStyle(fontWeight: unseen ? FontWeight.w800 : FontWeight.w600)),
+              subtitle: Text('${when(l.uploadedAt)} · ${l.lineCount} دواء${n > 0 ? ' · $n جديد' : ''}'),
+              trailing: const Icon(Icons.chevron_left_rounded),
+              onTap: () {
+                close();
+                _showSupplier(l.supplierId);
+              },
+            );
+          },
+        ),
+      if (lists.isEmpty) const ListTile(title: Text('لا قوائم بعد')),
+    ];
   }
 
   Future<void> _showDrops() async {
@@ -247,6 +307,74 @@ class _CatalogPageState extends State<CatalogPage> {
     );
   }
 
+  /// One supplier shown (owner 2026-12-20): its last list, and two choices:
+  /// all its medicines, or the new ones (in its new file, not in the one before).
+  Widget _supplierPanel() {
+    final c = widget.catalog;
+    final id = _supplier;
+    if (id == null || _camec) return const SizedBox();
+    final (n, fresh) = c.countOf(id);
+    final l = c.lastLists[id];
+    final camecNew = [
+      for (final p in c.camecSorted)
+        if (c.offer(p.id, id)?.isNew ?? false) p,
+    ].length;
+    Widget chip(String label, bool on, VoidCallback tap, Color color) => Padding(
+      padding: const EdgeInsetsDirectional.only(end: 8),
+      child: ChoiceChip(
+        label: Text(label),
+        labelStyle: const TextStyle(fontWeight: FontWeight.w800),
+        selected: on,
+        showCheckmark: false,
+        selectedColor: color.withValues(alpha: 0.15),
+        side: BorderSide(color: on ? color : AppColors.border),
+        backgroundColor: AppColors.panel,
+        onSelected: (_) => tap(),
+      ),
+    );
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+      decoration: BoxDecoration(
+        color: AppColors.panel,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l == null ? 'لا قائمة بعد' : 'آخر قائمة: ${l.uploadedAt.day}/${l.uploadedAt.month}/${l.uploadedAt.year} · ${l.fileName}',
+            style: const TextStyle(color: AppColors.muted, fontSize: 12.5),
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 6),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                chip('كل أدويته ($n)', !_newOnly, () => setState(() => _newOnly = false), AppColors.primary),
+                chip('الجديد في الملف الأخير ($fresh)', _newOnly, () => setState(() => _newOnly = true), AppColors.orange),
+                if (camecNew > 0)
+                  chip(
+                    'منها كامك ($camecNew)',
+                    false,
+                    () => setState(() {
+                      _camec = true;
+                      _show = CamecShow.fresh;
+                      _supplier = null;
+                      _newOnly = false;
+                    }),
+                    AppColors.success,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _filters() {
     final catalog = widget.catalog;
     final fresh = _supplier == null ? catalog.newCount : catalog.countOf(_supplier!).$2;
@@ -282,7 +410,7 @@ class _CatalogPageState extends State<CatalogPage> {
               }
             }),
           ),
-          if (!_camec) ...[
+          if (!_camec && _supplier == null) ...[
             const SizedBox(width: 8),
             FilterChip(
               avatar: const Icon(Icons.fiber_new_rounded, size: 18, color: AppColors.orange),
@@ -426,7 +554,25 @@ class _CatalogPageState extends State<CatalogPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('PharmaMarché'),
-        actions: [IconButton(onPressed: catalog.load, icon: const Icon(Icons.refresh_rounded), tooltip: 'تحديث')],
+        actions: [
+          IconButton(onPressed: catalog.load, icon: const Icon(Icons.refresh_rounded), tooltip: 'تحديث'),
+          ListenableBuilder(
+            listenable: catalog,
+            builder: (context, _) {
+              final n = _alertCount;
+              return IconButton(
+                tooltip: 'التنبيهات',
+                onPressed: _openAlerts,
+                icon: Badge(
+                  isLabelVisible: n > 0,
+                  label: Text('$n'),
+                  backgroundColor: AppColors.danger,
+                  child: Icon(n > 0 ? Icons.notifications_active_rounded : Icons.notifications_none_rounded, color: n > 0 ? AppColors.primary : null),
+                ),
+              );
+            },
+          ),
+        ],
       ),
       body: ListenableBuilder(
         listenable: Listenable.merge([catalog, widget.cart]),
@@ -466,8 +612,8 @@ class _CatalogPageState extends State<CatalogPage> {
                       ),
                       SliverToBoxAdapter(child: _offline()),
                       SliverToBoxAdapter(child: _filters()),
+                      SliverToBoxAdapter(child: _supplierPanel()),
                       SliverToBoxAdapter(child: _camecFilters()),
-                      SliverToBoxAdapter(child: _alerts()),
                       SliverPadding(
                         padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
                         sliver: DecoratedSliver(
