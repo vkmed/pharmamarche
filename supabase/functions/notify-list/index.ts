@@ -24,7 +24,7 @@ async function apnsJwt(): Promise<string> {
   return token;
 }
 
-async function push(token: string, title: string, body: string): Promise<{ ok: boolean; gone: boolean; reason?: string }> {
+async function apnsPush(token: string, title: string, body: string): Promise<{ ok: boolean; gone: boolean; reason?: string }> {
   const r = await fetch(`https://api.push.apple.com/3/device/${token}`, {
     method: "POST",
     headers: {
@@ -40,6 +40,50 @@ async function push(token: string, title: string, body: string): Promise<{ ok: b
   const reason = (await r.json().catch(() => ({}))).reason as string | undefined;
   return { ok: false, gone: r.status === 410 || reason === "BadDeviceToken" || reason === "Unregistered", reason };
 }
+
+// Android (owner 2026-12-20: «أضف Firebase لإشعارات الأندرويد»): Firebase, with
+// the project's service account (secret FCM_SERVICE_ACCOUNT, set by the owner)
+let fcm: { token: string; at: number; project: string } | null = null;
+async function fcmAuth(): Promise<{ token: string; project: string } | null> {
+  if (fcm && Date.now() - fcm.at < 50 * 60 * 1000) return fcm;
+  const raw = Deno.env.get("FCM_SERVICE_ACCOUNT");
+  if (!raw) return null;
+  const sa = JSON.parse(raw) as { client_email: string; private_key: string; project_id: string };
+  const key = await importPKCS8(sa.private_key, "RS256");
+  const assertion = await new SignJWT({ scope: "https://www.googleapis.com/auth/firebase.messaging" })
+    .setProtectedHeader({ alg: "RS256", typ: "JWT" })
+    .setIssuer(sa.client_email)
+    .setAudience("https://oauth2.googleapis.com/token")
+    .setIssuedAt()
+    .setExpirationTime("1h")
+    .sign(key);
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }),
+  });
+  if (!r.ok) return null;
+  fcm = { token: (await r.json()).access_token, at: Date.now(), project: sa.project_id };
+  return fcm;
+}
+
+async function fcmPush(token: string, title: string, body: string): Promise<{ ok: boolean; gone: boolean; reason?: string }> {
+  const a = await fcmAuth();
+  if (!a) return { ok: false, gone: false, reason: "no FCM_SERVICE_ACCOUNT" };
+  const r = await fetch(`https://fcm.googleapis.com/v1/projects/${a.project}/messages:send`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${a.token}`, "content-type": "application/json" },
+    body: JSON.stringify({ message: { token, notification: { title, body }, android: { priority: "high", notification: { channel_id: "pm", sound: "default" } } } }),
+  });
+  if (r.ok) return { ok: true, gone: false };
+  const e = await r.json().catch(() => ({}));
+  const reason = (e?.error?.status as string | undefined) ?? String(r.status);
+  return { ok: false, gone: r.status === 404 || reason === "NOT_FOUND" || reason === "UNREGISTERED", reason };
+}
+
+// an iPhone's token is 64 hex letters; Firebase's are longer, with a colon
+const push = (token: string, title: string, body: string) =>
+  /^[0-9a-f]{64}$/i.test(token) ? apnsPush(token, title, body) : fcmPush(token, title, body);
 
 // the app's public key: the database checks the admin by its own sign-in
 // (the server key could not read the profile: every call was refused, 403)
