@@ -58,6 +58,9 @@ Deno.serve(async (req) => {
   const { data: sup } = await db.from("suppliers").select("name").eq("id", supplier_id).single();
   if (!sup) return json({ error: "no such supplier" }, 404);
   const { count: fresh } = await db.from("offers").select("*", { count: "exact", head: true }).eq("supplier_id", supplier_id).eq("is_new", true);
+  // CAMEC's medicines this list brought (owner 2026-12-20: «ياتي به اشعار ويظهر»)
+  const { count: camec } = await db.from("offers").select("product_id, products!inner(camec)", { count: "exact", head: true })
+    .eq("supplier_id", supplier_id).eq("arrived", true).eq("products.camec", true);
   const { data: targets, error } = await db.rpc("push_targets", { p_supplier: supplier_id });
   if (error) return json({ error: error.message }, 500);
 
@@ -66,6 +69,7 @@ Deno.serve(async (req) => {
   const reasons: Record<string, number> = {};
   for (const t of targets as { token: string; drops: number }[]) {
     const parts = [fresh ? `${fresh} دواء جديد` : "الأسعار محدّثة"];
+    if (camec) parts.push(`وصل ${camec} من أدوية كامك`);
     if (t.drops > 0) parts.push(`انخفض سعر ${t.drops} دواء طلبته سابقًا`);
     const r = await push(t.token, title, parts.join(" · "));
     if (r.ok) sent++;

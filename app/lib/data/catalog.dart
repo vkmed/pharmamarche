@@ -150,6 +150,10 @@ class Catalog extends ChangeNotifier {
   /// the favourites.
   List<Product> camecFilter(List<Product> list, CamecShow show) => switch (show) {
     CamecShow.all => list,
+    CamecShow.fresh => [
+      for (final p in list)
+        if ((offersOf[p.id] ?? const <Offer>[]).any((o) => o.isNew)) p,
+    ],
     CamecShow.available => [
       for (final p in list)
         if (available(p.id)) p,
@@ -318,4 +322,4 @@ class Catalog extends ChangeNotifier {
   }
 }
 
-enum CamecShow { all, available, missing, watched }
+enum CamecShow { all, fresh, available, missing, watched }

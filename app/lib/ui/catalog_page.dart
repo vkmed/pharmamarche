@@ -110,6 +110,8 @@ class _CatalogPageState extends State<CatalogPage> {
     final catalog = widget.catalog;
     final fresh = catalog.freshLists;
     final drops = catalog.priceDrops;
+    // CAMEC's medicines a new list brought (owner 2026-12-20: «ياتي به اشعار ويظهر»)
+    final camecIn = fresh.isEmpty ? 0 : catalog.camecFilter(catalog.camecSorted, CamecShow.fresh).length;
     if (fresh.isEmpty && drops.isEmpty) return const SizedBox();
     Widget card({required Color color, required IconData icon, required Widget child, Widget? action}) => Container(
       margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
@@ -156,6 +158,24 @@ class _CatalogPageState extends State<CatalogPage> {
                     ),
                   ),
               ],
+            ),
+          ),
+        if (camecIn > 0)
+          InkWell(
+            onTap: () => setState(() {
+              _camec = true;
+              _show = CamecShow.fresh;
+              _supplier = null;
+              _newOnly = false;
+            }),
+            child: card(
+              color: AppColors.success,
+              icon: Icons.account_balance_rounded,
+              action: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.chevron_left_rounded)),
+              child: Text(
+                'وصل $camecIn دواء من أدوية كامك',
+                style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.success),
+              ),
             ),
           ),
         if (drops.isNotEmpty)
@@ -322,6 +342,7 @@ class _CatalogPageState extends State<CatalogPage> {
         padding: const EdgeInsets.symmetric(horizontal: 14),
         children: [
           chip(CamecShow.all, 'الكل', Icons.apps_rounded, AppColors.primary),
+          if (n[CamecShow.fresh]! > 0) chip(CamecShow.fresh, 'وصل جديدًا', Icons.fiber_new_rounded, AppColors.orange),
           chip(CamecShow.available, 'متوفر عند الموردين', Icons.check_circle_rounded, AppColors.success),
           chip(CamecShow.missing, 'غير متوفر', Icons.remove_circle_outline_rounded, AppColors.muted),
           chip(CamecShow.watched, 'المفضلة', Icons.notifications_active_rounded, Colors.amber.shade700),
