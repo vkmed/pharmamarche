@@ -277,6 +277,7 @@ class _Sig {
     // labs written short (owner 2026-12-20: DENK, AURA, PHILCO, CREAT are labs)
     'CRE': 'CREAT',
     'CREA': 'CREAT',
+    'SQUARE': 'SQUAR',
     'NRSS': 'NOURRISSON',
     'NOUR': 'NOURRISSON',
     'NOURS': 'NOURRISSON',

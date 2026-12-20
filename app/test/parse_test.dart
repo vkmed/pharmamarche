@@ -75,6 +75,8 @@ void main() {
     bool taken(String a, String b) => NameMatcher<Product>([Product('x', b)]).match(a).$1 != null;
     expect(taken('METHYLDOPA 250 MG CP CREAT PL/10', 'METHYLDOPA 250MG PL'), isFalse);
     expect(taken('AMPICILLINE 1G INJ PHILCO', 'AMPICILLINE 1G AI B/1 INJECTABLE'), isFalse);
+    expect(taken('CAMLODIN 5MG CP B/30', 'CAMLODIN 5MG B/30 CP SQR'), isFalse);
+    expect(taken('VIGOREX 50MG CP B/4 CP-SQUARE', 'VIGOREX 50MG CP B/4 SQR'), isTrue);
     expect(taken('COTRIM CRE 480 CP BL10X10', 'COTRIM 480MG CP PLQ/10 CREAT'), isTrue);
     // digits before the name: a substitute (owner 2026-12-19)
     expect(same('333333BETADINE ROUGE LABODINE 125ML SOL SC', 'BETADINE ROUGE 125ML'), isFalse);
