@@ -8,7 +8,7 @@ import 'theme.dart';
 
 /// A supplier's medicines written by hand (owner 2026-12-25: what it announces
 /// in the WhatsApp group, outside its PDF). The admin's and the supplier's own;
-/// they stay when the next PDF comes, unless that PDF has them.
+/// the next PDF takes them away (it is all the supplier has).
 class ManualOffersPage extends StatelessWidget {
   final Catalog catalog;
   final Supplier supplier;
@@ -61,7 +61,7 @@ class ManualOffersPage extends StatelessWidget {
               const Padding(
                 padding: EdgeInsets.all(16),
                 child: Text(
-                  'أدوية وصلت ولم تُكتب في ملف PDF (مثلاً أُعلن عنها في المجموعة). تظهر للصيدليات عند هذا المورد بعلامة «جديد»، وتبقى حتى تحذفها أو يأتي بها ملفه القادم.',
+                  'أدوية وصلت ولم تُكتب في ملف PDF (مثلاً أُعلن عنها في المجموعة). تظهر للصيدليات عند هذا المورد بعلامة «جديد». عند رفع ملف PDF جديد للمورد تُحذف كلها، لأن الملف يشمل كل ما عنده.',
                   style: TextStyle(color: AppColors.muted, height: 1.5),
                 ),
               ),
