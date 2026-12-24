@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pharmamarche/data/catalog.dart';
 import 'package:pharmamarche/data/models.dart';
 import 'package:pharmamarche/data/official.dart';
 
@@ -23,6 +24,12 @@ void main() {
     final list = Officials.parse(File(Officials.asset).readAsStringSync());
     final links = Officials.link(list, const [Product('a', 'AMEP 10 CP B/28'), Product('b', 'ACARIL BIAL SOL')]);
     expect(links['a']?.public, 389);
+  });
+
+  test('the Ministry price is the sale price; else the rule', () {
+    final c = Catalog()..official = {'a': const OfficialPrice('1', 'X', 'X', 217.56, 272)};
+    expect(c.saleOf('a', 217.56), 272);
+    expect(c.saleOf('b', 50.8), 64);
   });
 
   // CATALOG=db.json (products [id, name, …]): how many find an entry

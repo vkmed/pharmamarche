@@ -155,6 +155,10 @@ class Catalog extends ChangeNotifier {
     unawaited(_linkOfficial());
   }
 
+  /// What the pharmacy sells [productId] at (owner 2026-12-24): the Ministry's
+  /// public price when its list has it, else [saleFromCost] of [cost].
+  double saleOf(String productId, double cost) => official[productId]?.public ?? saleFromCost(cost);
+
   /// The Ministry's prices beside the catalogue's medicines (in the
   /// background: the screen does not wait for them).
   Future<void> _linkOfficial() async {
