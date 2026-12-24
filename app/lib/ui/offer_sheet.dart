@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../core/whatsapp.dart';
 import '../data/catalog.dart';
-import '../data/official.dart';
 
 /// A medicine's suppliers and prices; picks one (and can remember it).
 /// Returns the supplier chosen, or null.
@@ -50,10 +49,10 @@ Future<String?> pickSupplier(BuildContext context, Catalog catalog, String produ
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(money(o.price), style: const TextStyle(fontWeight: FontWeight.bold)),
-                        // what it is sold at (owner 2026-12-24): the + 25 % / + 15 % rule, the Ministry's price beside it
+                        // what it is sold at (owner 2026-12-24): the state's price, else the + 25 % / + 15 % rule
                         if (o.price case final cost? when cost > 0)
                           Text(
-                            'البيع ${money(saleFromCost(cost))}${catalog.official[productId] == null ? '' : ' · المعتمد ${money(catalog.official[productId]!.public)}'}',
+                            'البيع ${money(catalog.saleOf(productId, cost))}',
                             style: const TextStyle(fontSize: 11, color: Colors.black54),
                           ),
                         if (o.price != null && o.price == cheapest && offers.length > 1)

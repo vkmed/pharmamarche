@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import '../core/whatsapp.dart';
 import '../data/cart.dart';
 import '../data/catalog.dart';
-import '../data/official.dart';
 import '../data/models.dart';
 import '../data/outbox.dart';
 import '../data/repo.dart';
@@ -603,23 +602,13 @@ class _CatalogPageState extends State<CatalogPage> {
     );
   }
 
-  /// What the pharmacy sells it at, by CAPHA's rule (up to 200 + 25 %, above
-  /// + 15 %), and always beside it the Ministry's price when its list has it
-  /// (owner 2026-12-24: «لا تعتمده … خليها دائما جنب سعر البيع»); orange
-  /// when the sale is above it.
+  /// What the pharmacy sells it at (owner 2026-12-25): the state's price when
+  /// its list has it (blue), else CAPHA's rule (up to 200 + 25 %, above + 15 %).
   Widget _saleLine(Product p, double cost) {
-    final sale = saleFromCost(cost);
-    final o = widget.catalog.official[p.id];
-    final over = o != null && sale > o.public;
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(text: 'البيع ${money(sale)}', style: TextStyle(color: over ? AppColors.orange : AppColors.muted)),
-          if (o != null) TextSpan(text: '\nالمعتمد ${money(o.public)}', style: const TextStyle(color: AppColors.primary)),
-        ],
-      ),
-      textAlign: TextAlign.center,
-      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+    final official = widget.catalog.official[p.id] != null;
+    return Text(
+      'البيع ${money(widget.catalog.saleOf(p.id, cost))}',
+      style: TextStyle(color: official ? AppColors.primary : AppColors.muted, fontSize: 11.5, fontWeight: FontWeight.w700),
     );
   }
 

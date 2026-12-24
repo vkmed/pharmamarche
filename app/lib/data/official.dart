@@ -43,10 +43,54 @@ class Officials {
   /// One the matcher is not sure of has none (a wrong price is worse than none).
   static Map<String, OfficialPrice> link(List<OfficialPrice> list, Iterable<Product> products) {
     final m = NameMatcher<OfficialPrice>(list);
-    return {
-      for (final p in products)
-        if (m.match(p.name).$1 case final o?) p.id: o, // ignore: use_null_aware_elements
-    };
+    final out = <String, OfficialPrice>{};
+    final left = <Product>[];
+    for (final p in products) {
+      final (o, _) = m.match(p.name);
+      o == null ? left.add(p) : out[p.id] = o;
+    }
+    out.addAll(_byBrand(list, left));
+    return out;
+  }
+
+  static String _key(String s) => s.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '');
+  static List<String> _words(String s) => RegExp('[A-Z0-9]+').allMatches(s.toUpperCase()).map((x) => x[0]!).toList();
+
+  /// The names the matcher leaves (owner 2026-12-25: «ACARILBIAL SOLUTION» is
+  /// «ACARIL BIAL»): the list's brand name, spaces aside, is how the supplier's
+  /// name starts, ending at one of its words. Never a name the list has under
+  /// several labs (AMLODIPINE, IBUPROFEN …), never another form, never two.
+  static Map<String, OfficialPrice> _byBrand(List<OfficialPrice> list, List<Product> products) {
+    final family = <String, int>{};
+    for (final o in list) {
+      final w = _words(o.label);
+      if (w.isNotEmpty) family[w.first] = (family[w.first] ?? 0) + 1;
+    }
+    final byKey = <String, List<OfficialPrice>>{};
+    for (final o in list) {
+      final w = _words(o.label);
+      if (w.isEmpty || family[w.first]! >= 3) continue;
+      final k = _key(o.label.replaceFirst(RegExp(r'\s+(B|FL|F|T)/\s?\S+.*$'), ''));
+      if (k.length >= 5) byKey.putIfAbsent(k, () => []).add(o);
+    }
+    final out = <String, OfficialPrice>{};
+    for (final p in products) {
+      // the name's ends of words, spaces aside: the longest brand there wins
+      final ws = _words(p.name);
+      var at = 0;
+      List<OfficialPrice>? found;
+      final whole = ws.join();
+      for (final w in ws) {
+        at += w.length;
+        if (byKey[whole.substring(0, at)] case final c?) found = c;
+      }
+      if (found == null || found.length != 1) continue;
+      final o = found.single;
+      final (a, b) = (NameMatcher.formOf(p.name), NameMatcher.formOf(o.name));
+      if (a != null && b != null && a != b) continue;
+      out[p.id] = o;
+    }
+    return out;
   }
 
   /// [link] away from the screen (5000 names).
