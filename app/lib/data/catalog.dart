@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -168,7 +169,16 @@ class Catalog extends ChangeNotifier {
     _officialFor = mark;
     try {
       final list = _officialList ??= await Officials.load();
-      official = await Officials.linkInBackground(list, products.values.toList());
+      final links = await Officials.linkInBackground(list, products.values.toList());
+      // a cost far from the list's price is another box or strength (owner
+      // 2026-12-25: CELESTENE INJ B/10 at 369 is not the list's 215 box)
+      links.removeWhere((id, o) {
+        final costs = [for (final f in offersOf[id] ?? const <Offer>[]) ?f.price];
+        if (costs.isEmpty) return false;
+        final low = costs.reduce(min);
+        return low > o.public * 1.4 || low < o.wholesale * 0.5;
+      });
+      official = links;
       notifyListeners();
     } catch (e) {
       debugPrint('official prices: $e');
