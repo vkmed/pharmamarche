@@ -28,6 +28,15 @@ void main() {
     expect(links['c'], isNull);
   });
 
+  test('an entry without its form: taken at its price only', () {
+    const list = [OfficialPrice('1', 'PARAX 500', 'PARAX 500', 50, 63), OfficialPrice('2', 'BRANDY Sirop', 'BRANDY Sirop', 100, 125), OfficialPrice('3', 'BRANDY', 'BRANDY', 300, 345)];
+    const ps = [Product('cp', 'PARAX 500 CP B/20'), Product('cp2', 'PARAX 500MG COMPRIME'), Product('b', 'BRANDY CP B/30')];
+    final l = Officials.link(list, ps, cost: {'cp': 52, 'cp2': 160, 'b': 290});
+    expect(l['cp']?.id, '1'); // 52 ≈ 50
+    expect(l['cp2'], isNull); // 160 is another pack, not this entry
+    expect(l['b']?.id, '3'); // the tablets are not the syrup; 290 ≈ 300
+  });
+
   test('the state price is the sale price; else the rule', () {
     final c = Catalog()..official = {'a': const OfficialPrice('1', 'X', 'X', 217.56, 272)};
     expect(c.saleOf('a', 217.56), 272);

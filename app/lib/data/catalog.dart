@@ -163,12 +163,20 @@ class Catalog extends ChangeNotifier {
   /// The Ministry's prices beside the catalogue's medicines (in the
   /// background: the screen does not wait for them).
   Future<void> _linkOfficial() async {
-    final mark = products.length ^ offersOf.length;
+    final mark = Object.hashAll([products.length, for (final l in offersOf.values) for (final o in l) o.price]);
     if (mark == _officialFor) return;
     _officialFor = mark;
     try {
       final list = _officialList ??= await Officials.load();
-      official = await Officials.linkInBackground(list, products.values.toList());
+      // each medicine's cheapest supplier price: the list's entries without a form are taken by it
+      final cost = <String, double>{};
+      for (final e in offersOf.entries) {
+        for (final o in e.value) {
+          final x = o.price;
+          if (x != null && x > 0 && x < (cost[e.key] ?? double.infinity)) cost[e.key] = x;
+        }
+      }
+      official = await Officials.linkInBackground(list, products.values.toList(), cost);
       notifyListeners();
     } catch (e) {
       debugPrint('official prices: $e');

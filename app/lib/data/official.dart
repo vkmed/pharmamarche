@@ -41,16 +41,46 @@ class Officials {
 
   /// Each medicine of the catalogue the list surely has: medicine → its entry.
   /// One the matcher is not sure of has none (a wrong price is worse than none).
-  static Map<String, OfficialPrice> link(List<OfficialPrice> list, Iterable<Product> products) {
+  ///
+  /// [cost]: what suppliers sell each medicine at. An entry of the list that
+  /// does not say its form (owner 2026-12-25: «ليس لها تعريف … قارن») is taken
+  /// for a medicine that says one only when the prices agree: PARACETAMOL CP at
+  /// 50 is the list's PARACETAMOL at 50.
+  static Map<String, OfficialPrice> link(List<OfficialPrice> list, Iterable<Product> products, {Map<String, double> cost = const {}}) {
     final m = NameMatcher<OfficialPrice>(list);
     final out = <String, OfficialPrice>{};
     final left = <Product>[];
     for (final p in products) {
-      final (o, _) = m.match(p.name);
-      o == null ? left.add(p) : out[p.id] = o;
+      final (o, cands) = m.match(p.name);
+      if (o != null && _fits(p, o, cost[p.id])) {
+        out[p.id] = o;
+        continue;
+      }
+      // the list's entries without a form, among those the matcher could not
+      // decide: the one at the supplier's price
+      final c = cost[p.id];
+      final near = [
+        for (final x in [?o, ...cands])
+          if (c != null && NameMatcher.formOf(x.name) == null && _near(c, x.wholesale)) x,
+      ];
+      if (near.length == 1) {
+        out[p.id] = near.single;
+      } else {
+        left.add(p);
+      }
     }
-    out.addAll(_byBrand(list, left));
+    out.addAll(_byBrand(list, left, cost));
     return out;
+  }
+
+  /// Supplier's price and the list's wholesale price close enough (a supplier
+  /// sells a little above or below it).
+  static bool _near(double cost, double wholesale) => wholesale > 0 && cost / wholesale >= 0.85 && cost / wholesale <= 1.18;
+
+  /// A medicine that says its form, an entry that does not: only at its price.
+  static bool _fits(Product p, OfficialPrice o, double? cost) {
+    if (NameMatcher.formOf(o.name) != null || NameMatcher.formOf(p.name) == null) return true;
+    return cost == null || _near(cost, o.wholesale);
   }
 
   static String _key(String s) => s.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '');
@@ -60,7 +90,7 @@ class Officials {
   /// «ACARIL BIAL»): the list's brand name, spaces aside, is how the supplier's
   /// name starts, ending at one of its words. Never a name the list has under
   /// several labs (AMLODIPINE, IBUPROFEN …), never another form, never two.
-  static Map<String, OfficialPrice> _byBrand(List<OfficialPrice> list, List<Product> products) {
+  static Map<String, OfficialPrice> _byBrand(List<OfficialPrice> list, List<Product> products, Map<String, double> cost) {
     final family = <String, int>{};
     for (final o in list) {
       final w = _words(o.label);
@@ -84,16 +114,25 @@ class Officials {
         at += w.length;
         if (byKey[whole.substring(0, at)] case final c?) found = c;
       }
-      if (found == null || found.length != 1) continue;
-      final o = found.single;
-      final (a, b) = (NameMatcher.formOf(p.name), NameMatcher.formOf(o.name));
-      if (a != null && b != null && a != b) continue;
-      out[p.id] = o;
+      if (found == null) continue;
+      final ok = [
+        for (final o in found)
+          if (_formsAgree(p, o) && _fits(p, o, cost[p.id])) o,
+      ];
+      // several entries of one name (forms the list does not say): the price says which
+      final c = cost[p.id];
+      final pick = ok.length == 1 ? ok : [for (final o in ok) if (c != null && _near(c, o.wholesale)) o];
+      if (pick.length == 1) out[p.id] = pick.single;
     }
     return out;
   }
 
+  static bool _formsAgree(Product p, OfficialPrice o) {
+    final (a, b) = (NameMatcher.formOf(p.name), NameMatcher.formOf(o.name));
+    return a == null || b == null || a == b;
+  }
+
   /// [link] away from the screen (5000 names).
-  static Future<Map<String, OfficialPrice>> linkInBackground(List<OfficialPrice> list, List<Product> products) =>
-      compute((a) => link(a.$1, a.$2), (list, products));
+  static Future<Map<String, OfficialPrice>> linkInBackground(List<OfficialPrice> list, List<Product> products, Map<String, double> cost) =>
+      compute((a) => link(a.$1, a.$2, cost: a.$3), (list, products, cost));
 }
