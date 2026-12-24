@@ -5,6 +5,7 @@ import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../password_dialog.dart';
 import '../manual_offers_page.dart';
+import 'duplicates_page.dart';
 import 'stats_page.dart';
 import 'upload_page.dart';
 
@@ -16,7 +17,7 @@ class AdminPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('الإدارة'),
@@ -25,6 +26,7 @@ class AdminPage extends StatelessWidget {
               Tab(text: 'الموردون'),
               Tab(text: 'المستخدمون'),
               Tab(text: 'الإحصاءات'),
+              Tab(text: 'المكررة'),
             ],
           ),
         ),
@@ -33,6 +35,7 @@ class AdminPage extends StatelessWidget {
             _Suppliers(catalog: catalog),
             _Accounts(catalog: catalog),
             const StatsPage(),
+            DuplicatesPage(catalog: catalog),
           ],
         ),
       ),

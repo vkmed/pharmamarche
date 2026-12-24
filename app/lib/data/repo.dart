@@ -262,6 +262,9 @@ class Repo {
   static Future<void> addManualOffer(String supplierId, {String? productId, required String name, double? price}) =>
       _db.rpc('add_manual_offer', params: {'p_supplier': supplierId, 'p_product': productId, 'p_name': name, 'p_price': price});
 
+  /// The same medicine under two names: all of [dup] goes to [keep] (admin).
+  static Future<void> mergeProducts(String keep, String dup) => _db.rpc('admin_merge_product', params: {'p_keep': keep, 'p_dup': dup});
+
   static Future<void> removeManualOffer(String supplierId, String productId) =>
       _db.rpc('remove_manual_offer', params: {'p_supplier': supplierId, 'p_product': productId});
 

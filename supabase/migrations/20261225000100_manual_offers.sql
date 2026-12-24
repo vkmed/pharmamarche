@@ -115,3 +115,19 @@ revoke execute on function public.add_manual_offer(uuid, uuid, text, numeric) fr
 revoke execute on function public.remove_manual_offer(uuid, uuid) from public, anon;
 grant execute on function public.add_manual_offer(uuid, uuid, text, numeric) to authenticated;
 grant execute on function public.remove_manual_offer(uuid, uuid) to authenticated;
+
+-- The same medicine under two names (owner 2026-12-25: «CELESTENE GOUTTE …
+-- CELESTENE GTTES BUV … واحد»): the admin joins them from the app; the
+-- shortages follow too.
+create or replace function public.admin_merge_product(p_keep uuid, p_dup uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then raise exception 'not allowed'; end if;
+  if p_keep = p_dup then return; end if;
+  delete from public.shortages s where s.product_id = p_dup
+    and exists (select 1 from public.shortages t where t.product_id = p_keep and t.pharmacy_id = s.pharmacy_id);
+  update public.shortages set product_id = p_keep where product_id = p_dup;
+  perform public.merge_product(p_keep, p_dup);
+end $$;
+revoke execute on function public.admin_merge_product(uuid, uuid) from public, anon;
+grant execute on function public.admin_merge_product(uuid, uuid) to authenticated;
