@@ -76,6 +76,8 @@ flutter:
   # the logo (owner 2026-12-20: a capsule from the cart, with a plus)
   assets:
     - assets/logo.png
+    # the Ministry's price list of 01-10-2026 (owner 2026-12-24)
+    - assets/official_prices.json
 
   # To add assets to your application, add an assets section, like this:
   # assets:

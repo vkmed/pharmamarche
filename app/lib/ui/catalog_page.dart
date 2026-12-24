@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/whatsapp.dart';
 import '../data/cart.dart';
 import '../data/catalog.dart';
+import '../data/official.dart';
 import '../data/models.dart';
 import '../data/outbox.dart';
 import '../data/repo.dart';
@@ -602,6 +603,34 @@ class _CatalogPageState extends State<CatalogPage> {
     );
   }
 
+  /// What the pharmacy sells it at, by CAPHA's rule (owner 2026-12-24: up to
+  /// 200 + 25 %, above + 15 %); orange when above the Ministry's price.
+  Widget _saleLine(Product p, double cost) {
+    final sale = saleFromCost(cost);
+    final o = widget.catalog.official[p.id];
+    final over = o != null && sale > o.public;
+    return Text(
+      'البيع ${money(sale)}',
+      style: TextStyle(color: over ? AppColors.orange : AppColors.muted, fontSize: 11.5, fontWeight: FontWeight.w700),
+    );
+  }
+
+  /// The Ministry's price, small under the name (owner 2026-12-24: «تطلع في
+  /// خانة صغيرة»): the public price, the wholesale one beside it.
+  Widget _officialTag(Product p) {
+    final o = widget.catalog.official[p.id];
+    if (o == null) return const SizedBox();
+    return Container(
+      margin: const EdgeInsets.only(top: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+      decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.09), borderRadius: BorderRadius.circular(6)),
+      child: Text(
+        'السعر المعتمد ${money(o.public)} · الجملة ${money(o.wholesale)}',
+        style: const TextStyle(color: AppColors.primary, fontSize: 11.5, fontWeight: FontWeight.w800),
+      ),
+    );
+  }
+
   /// A CAMEC medicine no supplier has: its name, its lab, the favourite.
   Widget _missingRow(Product p) {
     final on = widget.catalog.watches.contains(p.id);
@@ -624,6 +653,7 @@ class _CatalogPageState extends State<CatalogPage> {
                   style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.muted),
                 ),
                 _camecTag(p),
+                _officialTag(p),
                 const SizedBox(height: 3),
                 Text(
                   on ? 'غير متوفر · يصلك إشعار عندما يأتي به مورد' : 'غير متوفر عند الموردين',
@@ -813,6 +843,7 @@ class _CatalogPageState extends State<CatalogPage> {
                       style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
                     ),
                     if (camec) _camecTag(p),
+                    _officialTag(p),
                   ],
                 ),
               ),
@@ -863,6 +894,7 @@ class _CatalogPageState extends State<CatalogPage> {
                   children: [
                     const Text('السعر', style: TextStyle(color: AppColors.muted, fontSize: 11.5)),
                     Text(money(best?.price), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                    if (best?.price case final cost? when cost > 0) _saleLine(p, cost),
                     if (isCheapest)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),

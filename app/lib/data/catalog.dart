@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/store.dart';
 import 'models.dart';
+import 'official.dart';
 import 'outbox.dart';
 import 'repo.dart';
 
@@ -21,6 +22,12 @@ class Catalog extends ChangeNotifier {
   /// its lab; all of them, those no supplier has too.
   Map<String, String?> camec = {};
   List<Product> camecSorted = [];
+
+  /// The Ministry's price of each medicine its list surely has (owner
+  /// 2026-12-24: «السعر المعتمد»), linked once the catalogue is in.
+  Map<String, OfficialPrice> official = {};
+  static List<OfficialPrice>? _officialList;
+  int _officialFor = -1;
 
   /// The pharmacy's favourites: told when a supplier brings one.
   Set<String> watches = {};
@@ -145,6 +152,22 @@ class Catalog extends ChangeNotifier {
       for (final id in camec.keys)
         if (products[id] != null) products[id]!,
     ]..sort((a, b) => _folded[a.id]!.compareTo(_folded[b.id]!));
+    unawaited(_linkOfficial());
+  }
+
+  /// The Ministry's prices beside the catalogue's medicines (in the
+  /// background: the screen does not wait for them).
+  Future<void> _linkOfficial() async {
+    final mark = products.length ^ offersOf.length;
+    if (mark == _officialFor) return;
+    _officialFor = mark;
+    try {
+      final list = _officialList ??= await Officials.load();
+      official = await Officials.linkInBackground(list, products.values.toList());
+      notifyListeners();
+    } catch (e) {
+      debugPrint('official prices: $e');
+    }
   }
 
   bool isCamec(String productId) => camec.containsKey(productId);

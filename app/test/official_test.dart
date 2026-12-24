@@ -1,0 +1,41 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pharmamarche/data/models.dart';
+import 'package:pharmamarche/data/official.dart';
+
+void main() {
+  test('the sale price: + 25 % up to 200, + 15 % above', () {
+    expect(saleFromCost(50.8), 64);
+    expect(saleFromCost(60.8), 76);
+    expect(saleFromCost(200), 250);
+    expect(saleFromCost(400), 460);
+  });
+
+  test('the list reads, with no medicine twice', () {
+    final list = Officials.parse(File(Officials.asset).readAsStringSync());
+    expect(list.length, greaterThan(3000));
+    expect(list.map((o) => o.label.toUpperCase()).toSet().length, list.length);
+  });
+
+  test('catalogue names find their entry', () {
+    final list = Officials.parse(File(Officials.asset).readAsStringSync());
+    final links = Officials.link(list, const [Product('a', 'AMEP 10 CP B/28'), Product('b', 'ACARIL BIAL SOL')]);
+    expect(links['a']?.public, 389);
+  });
+
+  // CATALOG=db.json (products [id, name, …]): how many find an entry
+  test('the whole catalogue', () {
+    final f = Platform.environment['CATALOG'];
+    if (f == null) return;
+    final list = Officials.parse(File(Officials.asset).readAsStringSync());
+    final ps = [for (final p in (jsonDecode(File(f).readAsStringSync())['products'] as List).cast<List>()) Product(p[0] as String, p[1] as String)];
+    final t = DateTime.now();
+    final links = Officials.link(list, ps);
+    final out = [for (final p in ps) if (links[p.id] case final o?) [p.name, o.label, o.wholesale, o.public]];
+    File('${File(f).parent.path}/official_links.json').writeAsStringSync(jsonEncode(out));
+    // ignore: avoid_print
+    print('${links.length} / ${ps.length} in ${DateTime.now().difference(t).inMilliseconds} ms');
+  });
+}
