@@ -37,6 +37,16 @@ class _CatalogPageState extends State<CatalogPage> {
   Timer? _missTimer;
   String? _missed;
 
+  /// Back to the top of a long list (owner 2026-12-25).
+  final _scroll = ScrollController();
+  final _farDown = ValueNotifier(false);
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() => _farDown.value = _scroll.hasClients && _scroll.offset > 900);
+  }
+
   void _searched(String q) {
     setState(() {});
     _missTimer?.cancel();
@@ -55,6 +65,8 @@ class _CatalogPageState extends State<CatalogPage> {
   void dispose() {
     _missTimer?.cancel();
     _q.dispose();
+    _scroll.dispose();
+    _farDown.dispose();
     super.dispose();
   }
 
@@ -712,88 +724,110 @@ class _CatalogPageState extends State<CatalogPage> {
           return Column(
             children: [
               Expanded(
-                child: RefreshIndicator(
-                  onRefresh: catalog.load,
-                  child: CustomScrollView(
-                    slivers: [
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
-                          child: TextField(
-                            controller: _q,
-                            onChanged: _searched,
-                            decoration: InputDecoration(
-                              hintText: 'ابحث عن دواء… (مثال: para 500)',
-                              prefixIcon: const Icon(Icons.search_rounded),
-                              suffixIcon: _q.text.isEmpty ? null : IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(_q.clear)),
-                            ),
-                          ),
-                        ),
-                      ),
-                      SliverToBoxAdapter(child: _offline()),
-                      SliverToBoxAdapter(child: _filters()),
-                      SliverToBoxAdapter(child: _supplierPanel()),
-                      SliverToBoxAdapter(child: _camecFilters()),
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
-                        sliver: DecoratedSliver(
-                          decoration: BoxDecoration(
-                            color: AppColors.panel,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: AppColors.border),
-                          ),
-                          sliver: SliverMainAxisGroup(
-                            slivers: [
-                              SliverToBoxAdapter(
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        _camec ? Icons.account_balance_rounded : Icons.inventory_2_rounded,
-                                        color: _camec ? AppColors.success : AppColors.primary,
-                                        size: 24,
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Text(
-                                          '${_short ? 'النواقص' : (_camec ? 'أدوية كامك' : 'الأدوية')} (${list.length})',
-                                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
-                                        ),
-                                      ),
-                                      if (_short && list.isNotEmpty)
-                                        FilledButton.icon(
-                                          onPressed: _shortagesToOrder,
-                                          icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
-                                          label: const Text('المتوفر إلى الطلبية'),
-                                        ),
-                                    ],
-                                  ),
+                child: Stack(
+                  children: [
+                    RefreshIndicator(
+                      onRefresh: catalog.load,
+                      child: CustomScrollView(
+                        controller: _scroll,
+                        slivers: [
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
+                              child: TextField(
+                                controller: _q,
+                                onChanged: _searched,
+                                decoration: InputDecoration(
+                                  hintText: 'ابحث عن دواء… (مثال: para 500)',
+                                  prefixIcon: const Icon(Icons.search_rounded),
+                                  suffixIcon: _q.text.isEmpty ? null : IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(_q.clear)),
                                 ),
                               ),
-                              if (list.isEmpty)
-                                SliverToBoxAdapter(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(24),
-                                    child: Text(
-                                      _short
-                                          ? 'لا نواقص: اضغط ✚ بجانب أي دواء نفد عندك لتضيفه هنا، ثم حوّلها كلها إلى طلبية.'
-                                          : catalog.sorted.isEmpty
-                                          ? 'لا توجد أدوية بعد: تُضاف من قوائم الموردين.'
-                                          : 'لا نتيجة',
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(color: AppColors.muted),
+                            ),
+                          ),
+                          SliverToBoxAdapter(child: _offline()),
+                          SliverToBoxAdapter(child: _filters()),
+                          SliverToBoxAdapter(child: _supplierPanel()),
+                          SliverToBoxAdapter(child: _camecFilters()),
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
+                            sliver: DecoratedSliver(
+                              decoration: BoxDecoration(
+                                color: AppColors.panel,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              sliver: SliverMainAxisGroup(
+                                slivers: [
+                                  SliverToBoxAdapter(
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            _camec ? Icons.account_balance_rounded : Icons.inventory_2_rounded,
+                                            color: _camec ? AppColors.success : AppColors.primary,
+                                            size: 24,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Text(
+                                              '${_short ? 'النواقص' : (_camec ? 'أدوية كامك' : 'الأدوية')} (${list.length})',
+                                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+                                            ),
+                                          ),
+                                          if (_short && list.isNotEmpty)
+                                            FilledButton.icon(
+                                              onPressed: _shortagesToOrder,
+                                              icon: const Icon(Icons.add_shopping_cart_rounded, size: 18),
+                                              label: const Text('المتوفر إلى الطلبية'),
+                                            ),
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                )
-                              else
-                                SliverList.builder(itemCount: list.length, itemBuilder: (context, i) => _row(list[i])),
-                            ],
+                                  if (list.isEmpty)
+                                    SliverToBoxAdapter(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(24),
+                                        child: Text(
+                                          _short
+                                              ? 'لا نواقص: اضغط ✚ بجانب أي دواء نفد عندك لتضيفه هنا، ثم حوّلها كلها إلى طلبية.'
+                                              : catalog.sorted.isEmpty
+                                              ? 'لا توجد أدوية بعد: تُضاف من قوائم الموردين.'
+                                              : 'لا نتيجة',
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(color: AppColors.muted),
+                                        ),
+                                      ),
+                                    )
+                                  else
+                                    SliverList.builder(itemCount: list.length, itemBuilder: (context, i) => _row(list[i])),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Positioned(
+                      left: 16,
+                      bottom: 16,
+                      child: ValueListenableBuilder(
+                        valueListenable: _farDown,
+                        builder: (context, far, _) => AnimatedScale(
+                          scale: far ? 1 : 0,
+                          duration: const Duration(milliseconds: 180),
+                          child: FloatingActionButton.small(
+                            heroTag: 'top',
+                            tooltip: 'إلى الأعلى',
+                            onPressed: () => _scroll.animateTo(0, duration: const Duration(milliseconds: 400), curve: Curves.easeOut),
+                            child: const Icon(Icons.keyboard_arrow_up_rounded, size: 30),
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
               _bottom(),

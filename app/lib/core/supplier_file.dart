@@ -601,6 +601,32 @@ class NameMatcher<T extends Named> {
   /// The form of [name] in Arabic, or null when the name does not say it.
   static String? formOf(String name) => _Sig.formNames[_Sig.of(name).form];
 
+  /// Two names that cannot be one medicine (owner 2026-12-25): another box
+  /// count («B/10» ≠ «B/20»), another strength («10MG» ≠ «20MG»), another form.
+  static bool clash(String a, String b) {
+    final (x, y) = (_Sig.of(a), _Sig.of(b));
+    if (x.pack.isNotEmpty && y.pack.isNotEmpty && !x.pack.any(y.pack.contains)) return true;
+    if (x.nums.isNotEmpty && y.nums.isNotEmpty) {
+      if (x.compound || y.compound) {
+        if (x.nums.length != y.nums.length || !x.nums.every(y.nums.contains)) return true;
+      } else if (!x.nums.every(y.nums.contains) && !y.nums.every(x.nums.contains)) {
+        return true;
+      }
+    }
+    if (x.form != null && y.form != null && x.form != y.form) return true;
+    // on the skin: a cream, an ointment and a lotion are three
+    final (ka, kb) = (_skin(a), _skin(b));
+    return ka != null && kb != null && ka != kb;
+  }
+
+  static String? _skin(String name) {
+    final w = RegExp('[A-Z]+').allMatches(name.toUpperCase()).map((m) => m[0]!).toSet();
+    if (w.intersection(const {'CREME', 'CREM', 'CREAM', 'CREAME'}).isNotEmpty) return 'cream';
+    if (w.intersection(const {'POMMADE', 'POM', 'POMD', 'PDE', 'PMD', 'POMADE'}).isNotEmpty) return 'ointment';
+    if (w.contains('LOTION')) return 'lotion';
+    return null;
+  }
+
   /// The medicine of [name]: (it, or null with the possible ones).
   (T?, List<T>) match(String name) {
     final s = _Sig.of(name);

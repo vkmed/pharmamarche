@@ -88,6 +88,7 @@ class Officials {
       final o = found.single;
       final (a, b) = (NameMatcher.formOf(p.name), NameMatcher.formOf(o.name));
       if (a != null && b != null && a != b) continue;
+      if (NameMatcher.clash(p.name, o.name)) continue; // another box or strength
       out[p.id] = o;
     }
     return out;

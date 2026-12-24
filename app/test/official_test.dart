@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pharmamarche/core/supplier_file.dart';
 import 'package:pharmamarche/data/catalog.dart';
 import 'package:pharmamarche/data/models.dart';
 import 'package:pharmamarche/data/official.dart';
@@ -46,5 +47,13 @@ void main() {
     File('${File(f).parent.path}/official_links.json').writeAsStringSync(jsonEncode(out));
     // ignore: avoid_print
     print('${links.length} / ${ps.length} in ${DateTime.now().difference(t).inMilliseconds} ms');
+  });
+
+  test('another box or strength is another medicine', () {
+    expect(NameMatcher.clash('DUPHASTON 10MG CP B/10', 'DUPHASTON 10MG CP B/20'), isTrue);
+    expect(NameMatcher.clash('LOLIP 10MG CP B/30', 'LOLIP 20MG B/30 CP'), isTrue);
+    expect(NameMatcher.clash('FUCIDINE CREME FR', 'FUCIDINE POMMADE FR'), isTrue);
+    expect(NameMatcher.clash('NEXUM 20MG CP B/20', 'NEXUM 20 MG (INEXIUM) CP B/20'), isFalse);
+    expect(NameMatcher.clash('OMIZ 20MG B/14 GELULES', 'OMIZ 20MG B14'), isFalse);
   });
 }

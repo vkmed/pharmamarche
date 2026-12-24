@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/supplier_file.dart';
 import '../../core/whatsapp.dart';
 import '../../data/catalog.dart';
 import '../../data/models.dart';
@@ -31,10 +32,20 @@ class _DuplicatesPageState extends State<DuplicatesPage> {
       if (p == null || !c.available(p.id)) continue;
       by.putIfAbsent(e.value.id, () => []).add(p);
     }
-    return [
-      for (final e in by.entries)
-        if (e.value.length > 1 && !_notSame.contains(e.key)) (e.key, e.value..sort((a, b) => _n(b).compareTo(_n(a)))),
-    ]..sort((a, b) => c.official[a.$2.first.id]!.label.compareTo(c.official[b.$2.first.id]!.label));
+    // one entry, several boxes or strengths (B/10 and B/20, 10MG and 20MG): each its own group
+    final groups = <(String, List<Product>)>[];
+    for (final e in by.entries) {
+      final parts = <List<Product>>[];
+      for (final p in e.value) {
+        final fit = parts.where((g) => g.every((q) => !NameMatcher.clash(p.name, q.name))).firstOrNull;
+        fit == null ? parts.add([p]) : fit.add(p);
+      }
+      for (final (i, g) in parts.indexed) {
+        final key = '${e.key}#$i';
+        if (g.length > 1 && !_notSame.contains(key)) groups.add((key, g..sort((a, b) => _n(b).compareTo(_n(a)))));
+      }
+    }
+    return groups..sort((a, b) => c.official[a.$2.first.id]!.label.compareTo(c.official[b.$2.first.id]!.label));
   }
 
   int _n(Product p) => c.offersOf[p.id]?.length ?? 0;
@@ -83,7 +94,21 @@ class _DuplicatesPageState extends State<DuplicatesPage> {
     final a = await _pick('الدواء الذي يبقى');
     if (a == null || !mounted) return;
     final b = await _pick('والذي يُدمج فيه (يختفي اسمه)');
-    if (b == null || b.id == a.id) return;
+    if (b == null || b.id == a.id || !mounted) return;
+    if (NameMatcher.clash(a.name, b.name)) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('ليسا نفس الدواء؟'),
+          content: Text('${a.name}\n${b.name}\n\nيختلفان في عدد العلبة (B/) أو في الجرعة أو في الشكل.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('رجوع')),
+            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('دمج رغم ذلك')),
+          ],
+        ),
+      );
+      if (go != true) return;
+    }
     await _merge(a, [b]);
   }
 
