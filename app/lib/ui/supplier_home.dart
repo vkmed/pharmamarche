@@ -9,6 +9,7 @@ import '../data/repo.dart';
 import 'admin/upload_page.dart';
 import 'orders_page.dart' show statusLabel;
 import 'password_dialog.dart';
+import 'manual_offers_page.dart';
 import 'theme.dart';
 
 /// A supplier's own account (owner 2026-12-20: suggestion 7): the orders the
@@ -251,6 +252,13 @@ class _MyList extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               const Text('يقارن التطبيق قائمتك الجديدة بالسابقة، ويُعلم الصيدليات بما فيها من أدوية جديدة.', style: TextStyle(color: AppColors.muted)),
+              const SizedBox(height: 24),
+              // what came outside the PDF (owner 2026-12-25: «يكتبه في المجموعة وحده»)
+              OutlinedButton.icon(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ManualOffersPage(catalog: catalog, supplier: s))),
+                icon: const Icon(Icons.edit_note_rounded),
+                label: const Text('إضافة دواء يدويًا (بدون ملف)'),
+              ),
             ],
           );
         },

@@ -59,7 +59,10 @@ class Offer {
 
   /// Not in this supplier's list before its last one (owner 2026-12-19: «الأدوية الجديدة»).
   final bool isNew;
-  const Offer(this.supplierId, this.productId, this.rawName, this.price, {this.isNew = false});
+
+  /// Written by hand, outside the supplier's PDF (owner 2026-12-25).
+  final bool manual;
+  const Offer(this.supplierId, this.productId, this.rawName, this.price, {this.isNew = false, this.manual = false});
 }
 
 class PriceList {

@@ -854,7 +854,7 @@ class _CatalogPageState extends State<CatalogPage> {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
               decoration: BoxDecoration(color: AppColors.orange.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6)),
               child: Text(
-                'جديد عند ${catalog.suppliers[best!.supplierId]?.label ?? ''}',
+                '${best!.manual ? 'وصل (مضاف يدويًا)' : 'جديد'} عند ${catalog.suppliers[best.supplierId]?.label ?? ''}',
                 style: const TextStyle(color: AppColors.orange, fontSize: 11.5, fontWeight: FontWeight.w800),
               ),
             ),

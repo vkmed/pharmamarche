@@ -4,6 +4,7 @@ import '../../data/catalog.dart';
 import '../../data/models.dart';
 import '../../data/repo.dart';
 import '../password_dialog.dart';
+import '../manual_offers_page.dart';
 import 'stats_page.dart';
 import 'upload_page.dart';
 
@@ -115,18 +116,34 @@ class _Suppliers extends StatelessWidget {
                             : 'آخر قائمة: ${last.uploadedAt.day}/${last.uploadedAt.month}/${last.uploadedAt.year} — ${last.lineCount} صنف',
                       ),
                       onTap: () => _edit(context, s),
-                      trailing: FilledButton.tonalIcon(
-                        onPressed: () async {
-                          final done = await Navigator.push<bool>(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => UploadPage(catalog: catalog, supplier: s),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // medicines outside its PDF, by hand (owner 2026-12-25)
+                          IconButton(
+                            tooltip: 'أدوية يدوية',
+                            icon: const Icon(Icons.edit_note_rounded),
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => ManualOffersPage(catalog: catalog, supplier: s),
+                              ),
                             ),
-                          );
-                          if (done == true) await catalog.load();
-                        },
-                        icon: const Icon(Icons.upload_file),
-                        label: const Text('قائمة PDF'),
+                          ),
+                          FilledButton.tonalIcon(
+                            onPressed: () async {
+                              final done = await Navigator.push<bool>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => UploadPage(catalog: catalog, supplier: s),
+                                ),
+                              );
+                              if (done == true) await catalog.load();
+                            },
+                            icon: const Icon(Icons.upload_file),
+                            label: const Text('قائمة PDF'),
+                          ),
+                        ],
                       ),
                     );
                   },
@@ -164,7 +181,11 @@ class _AccountsState extends State<_Accounts> {
 
   static String _ago(DateTime d) {
     final days = DateTime.now().difference(d).inDays;
-    return days == 0 ? 'اليوم' : days == 1 ? 'أمس' : 'قبل $days يومًا';
+    return days == 0
+        ? 'اليوم'
+        : days == 1
+        ? 'أمس'
+        : 'قبل $days يومًا';
   }
 
   /// A new password, or the account made a pharmacy or a supplier's (suggestion 7).
@@ -228,10 +249,7 @@ class _AccountsState extends State<_Accounts> {
         final q = _q.text.trim().toLowerCase();
         final list = [
           for (final p in all)
-            if ((_show == 'all' ||
-                    (_show == 'waiting' && !p.approved) ||
-                    (_show == 'active' && active(p)) ||
-                    p.role == _show) &&
+            if ((_show == 'all' || (_show == 'waiting' && !p.approved) || (_show == 'active' && active(p)) || p.role == _show) &&
                 (q.isEmpty || p.name.toLowerCase().contains(q) || p.phone.contains(q) || p.city.toLowerCase().contains(q)))
               p,
         ];
@@ -280,7 +298,11 @@ class _AccountsState extends State<_Accounts> {
                   ],
                 ),
               ),
-              if (list.isEmpty) const Padding(padding: EdgeInsets.all(30), child: Center(child: Text('لا أحد'))),
+              if (list.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(30),
+                  child: Center(child: Text('لا أحد')),
+                ),
               for (final p in list)
                 SwitchListTile(
                   value: p.approved,

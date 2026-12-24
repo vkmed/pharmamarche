@@ -104,7 +104,7 @@ class Catalog extends ChangeNotifier {
     for (final o in (data['offers'] as List).cast<List>()) {
       final sid = o[0] as String;
       if (!(suppliers[sid]?.active ?? false)) continue;
-      offersOf.putIfAbsent(o[1] as String, () => []).add(Offer(sid, o[1] as String, o[2] as String, (o[3] as num?)?.toDouble(), isNew: o[4] as bool? ?? false));
+      offersOf.putIfAbsent(o[1] as String, () => []).add(Offer(sid, o[1] as String, o[2] as String, (o[3] as num?)?.toDouble(), isNew: o[4] as bool? ?? false, manual: o.length > 5 && o[5] == true));
     }
     camec = {for (final c in ((data['camec'] as List?) ?? const []).cast<List>()) c[0] as String: c[1] as String?};
     watches = {for (final r in (raw['watches'] as List? ?? const []).cast<Map<String, dynamic>>()) r['product_id'] as String};

@@ -257,6 +257,14 @@ class Repo {
     return out;
   }
 
+  /// A medicine the supplier has outside its PDF, written by hand (owner
+  /// 2026-12-25): an existing one ([productId]) or a new name.
+  static Future<void> addManualOffer(String supplierId, {String? productId, required String name, double? price}) =>
+      _db.rpc('add_manual_offer', params: {'p_supplier': supplierId, 'p_product': productId, 'p_name': name, 'p_price': price});
+
+  static Future<void> removeManualOffer(String supplierId, String productId) =>
+      _db.rpc('remove_manual_offer', params: {'p_supplier': supplierId, 'p_product': productId});
+
   /// A new password for an account that forgot its own (owner 2026-12-20).
   static Future<void> setPassword(String id, String password) => _db.rpc('admin_set_password', params: {'p_user': id, 'p_password': password});
 
