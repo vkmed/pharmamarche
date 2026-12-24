@@ -22,7 +22,7 @@ class AdminPage extends StatelessWidget {
           bottom: const TabBar(
             tabs: [
               Tab(text: 'الموردون'),
-              Tab(text: 'الحسابات'),
+              Tab(text: 'المستخدمون'),
               Tab(text: 'الإحصاءات'),
             ],
           ),
@@ -150,6 +150,23 @@ class _Accounts extends StatefulWidget {
 class _AccountsState extends State<_Accounts> {
   late Future<List<Profile>> _list = Repo.accounts();
 
+  /// Each account's orders (owner 2026-12-25: «معرفة كل المستخدمين»).
+  late Future<Map<String, ({int count, DateTime last})>> _activity = Repo.orderActivity().catchError((_) => <String, ({int count, DateTime last})>{});
+  final _q = TextEditingController();
+  String _show = 'all'; // all, pharmacy, supplier, waiting, active
+
+  void _reload() => setState(() {
+    _list = Repo.accounts();
+    _activity = Repo.orderActivity().catchError((_) => <String, ({int count, DateTime last})>{});
+  });
+
+  static String _day(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+  static String _ago(DateTime d) {
+    final days = DateTime.now().difference(d).inDays;
+    return days == 0 ? 'اليوم' : days == 1 ? 'أمس' : 'قبل $days يومًا';
+  }
+
   /// A new password, or the account made a pharmacy or a supplier's (suggestion 7).
   Future<void> _act(Profile p, String v) async {
     final m = ScaffoldMessenger.of(context);
@@ -184,7 +201,7 @@ class _AccountsState extends State<_Accounts> {
         await Repo.setRole(p.id, 'supplier', s.id);
         m.showSnackBar(SnackBar(content: Text('${p.name}: حساب المورد ${s.name} · يفتح التطبيق على طلباته الواردة')));
       }
-      setState(() => _list = Repo.accounts());
+      _reload();
     } catch (e) {
       m.showSnackBar(SnackBar(content: Text('تعذّر: $e')));
     }
@@ -193,18 +210,81 @@ class _AccountsState extends State<_Accounts> {
   @override
   Widget build(BuildContext context) {
     return FutureBuilder(
-      future: _list,
+      future: Future.wait([_list, _activity]),
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
         if (snap.hasError) return Center(child: Text('${snap.error}'));
-        final list = snap.data!;
+        final all = snap.data![0] as List<Profile>;
+        final act = snap.data![1] as Map<String, ({int count, DateTime last})>;
+        final weekAgo = DateTime.now().subtract(const Duration(days: 7));
+        bool active(Profile p) => act[p.id]?.last.isAfter(weekAgo) ?? false;
+        final n = {
+          'all': all.length,
+          'pharmacy': all.where((p) => p.role == 'pharmacy').length,
+          'supplier': all.where((p) => p.role == 'supplier').length,
+          'waiting': all.where((p) => !p.approved).length,
+          'active': all.where(active).length,
+        };
+        final q = _q.text.trim().toLowerCase();
+        final list = [
+          for (final p in all)
+            if ((_show == 'all' ||
+                    (_show == 'waiting' && !p.approved) ||
+                    (_show == 'active' && active(p)) ||
+                    p.role == _show) &&
+                (q.isEmpty || p.name.toLowerCase().contains(q) || p.phone.contains(q) || p.city.toLowerCase().contains(q)))
+              p,
+        ];
+        Widget chip(String v, String label, Color color) => Padding(
+          padding: const EdgeInsetsDirectional.only(end: 6),
+          child: ChoiceChip(
+            label: Text('$label (${n[v]})'),
+            labelStyle: TextStyle(fontWeight: FontWeight.w800, color: _show == v ? Colors.white : color),
+            selected: _show == v,
+            showCheckmark: false,
+            selectedColor: color,
+            side: BorderSide(color: color),
+            onSelected: (_) => setState(() => _show = v),
+          ),
+        );
         return RefreshIndicator(
-          onRefresh: () async => setState(() => _list = Repo.accounts()),
+          onRefresh: () async => _reload(),
           child: ListView(
             children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+                child: Text(
+                  'المستخدمون: ${n['all']} · صيدليات ${n['pharmacy']} · موردون ${n['supplier']} · طلبوا هذا الأسبوع ${n['active']}',
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+                child: TextField(
+                  controller: _q,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(hintText: 'ابحث بالاسم أو الرقم أو المدينة', prefixIcon: Icon(Icons.search_rounded), isDense: true),
+                ),
+              ),
+              SizedBox(
+                height: 44,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  children: [
+                    chip('all', 'الكل', Colors.blueGrey),
+                    chip('pharmacy', 'صيدليات', Colors.blue),
+                    chip('supplier', 'موردون', Colors.purple),
+                    chip('waiting', 'بانتظار الموافقة', Colors.orange),
+                    chip('active', 'نشطون (7 أيام)', Colors.green),
+                  ],
+                ),
+              ),
+              if (list.isEmpty) const Padding(padding: EdgeInsets.all(30), child: Center(child: Text('لا أحد'))),
               for (final p in list)
                 SwitchListTile(
                   value: p.approved,
+                  isThreeLine: true,
                   title: Text(
                     '${p.name.isEmpty ? '—' : p.name}'
                     '${p.role == 'admin'
@@ -213,7 +293,11 @@ class _AccountsState extends State<_Accounts> {
                         ? ' (مورد: ${widget.catalog.suppliers[p.supplierId]?.label ?? '?'})'
                         : ''}',
                   ),
-                  subtitle: Text('${p.approved ? '✓' : '⏳'}  ${p.phone}  ${p.city}', textDirection: TextDirection.ltr, textAlign: TextAlign.right),
+                  subtitle: Text(
+                    '${p.approved ? '✓' : '⏳ ينتظر الموافقة'}  \u2066${p.phone}\u2069  ${p.city}\n'
+                    '${p.createdAt == null ? '' : 'سجّل ${_day(p.createdAt!)} · '}'
+                    '${act[p.id] == null ? 'لا طلبيات' : '${act[p.id]!.count} طلبية · آخرها ${_ago(act[p.id]!.last)}'}',
+                  ),
                   secondary: PopupMenuButton<String>(
                     icon: Icon(Icons.more_vert_rounded, color: p.approved ? Colors.green : Colors.orange),
                     itemBuilder: (_) => [
@@ -229,7 +313,7 @@ class _AccountsState extends State<_Accounts> {
                       ? null
                       : (v) async {
                           await Repo.setApproved(p.id, v);
-                          setState(() => _list = Repo.accounts());
+                          _reload();
                         },
                 ),
             ],

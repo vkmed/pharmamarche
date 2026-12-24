@@ -244,6 +244,19 @@ class Repo {
     for (final r in await _db.from('profiles').select().order('created_at', ascending: false)) Profile.fromJson(r),
   ];
 
+  /// Each account's orders (the admin sees them all): how many, the last one.
+  static Future<Map<String, ({int count, DateTime last})>> orderActivity() async {
+    final out = <String, ({int count, DateTime last})>{};
+    for (final r in await _all('orders', 'id,pharmacy_id,created_at')) {
+      final id = r['pharmacy_id'] as String?;
+      final at = DateTime.tryParse(r['created_at'] as String? ?? '')?.toLocal();
+      if (id == null || at == null) continue;
+      final was = out[id];
+      out[id] = (count: (was?.count ?? 0) + 1, last: was == null || at.isAfter(was.last) ? at : was.last);
+    }
+    return out;
+  }
+
   /// A new password for an account that forgot its own (owner 2026-12-20).
   static Future<void> setPassword(String id, String password) => _db.rpc('admin_set_password', params: {'p_user': id, 'p_password': password});
 

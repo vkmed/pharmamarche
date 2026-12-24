@@ -6,7 +6,10 @@ class Profile {
 
   /// Role supplier: the supplier it speaks for (owner 2026-12-20: suggestion 7).
   final String? supplierId;
-  const Profile({required this.id, required this.role, required this.name, required this.phone, required this.city, required this.approved, this.supplierId});
+
+  /// When the account was made (the admin's list of users, owner 2026-12-25).
+  final DateTime? createdAt;
+  const Profile({required this.id, required this.role, required this.name, required this.phone, required this.city, required this.approved, this.supplierId, this.createdAt});
 
   bool get isAdmin => role == 'admin' && approved;
   bool get isSupplier => role == 'supplier' && approved && supplierId != null;
@@ -19,6 +22,7 @@ class Profile {
     city: j['city'] as String? ?? '',
     approved: j['approved'] as bool? ?? false,
     supplierId: j['supplier_id'] as String?,
+    createdAt: DateTime.tryParse(j['created_at'] as String? ?? '')?.toLocal(),
   );
 }
 
