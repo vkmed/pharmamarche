@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/whatsapp.dart';
 import '../data/catalog.dart';
+import '../data/official.dart';
 
 /// A medicine's suppliers and prices; picks one (and can remember it).
 /// Returns the supplier chosen, or null.
@@ -32,7 +33,7 @@ Future<String?> pickSupplier(BuildContext context, Catalog catalog, String produ
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                     child: Text(
-                      'السعر المعتمد (وزارة الصحة): ${money(o.public)} · س.الصيدلية ${money(o.wholesale)}',
+                      'السعر المعتمد (وزارة الصحة): ${money(o.public)} · س.الشراء ${money(o.wholesale)}',
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.primary),
                     ),
                   ),
@@ -49,9 +50,12 @@ Future<String?> pickSupplier(BuildContext context, Catalog catalog, String produ
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(money(o.price), style: const TextStyle(fontWeight: FontWeight.bold)),
-                        // what it is sold at (owner 2026-12-24): the Ministry's price, else the + 25 % / + 15 % rule
+                        // what it is sold at (owner 2026-12-24): the + 25 % / + 15 % rule, the Ministry's price beside it
                         if (o.price case final cost? when cost > 0)
-                          Text('البيع ${money(catalog.saleOf(productId, cost))}', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                          Text(
+                            'البيع ${money(saleFromCost(cost))}${catalog.official[productId] == null ? '' : ' · المعتمد ${money(catalog.official[productId]!.public)}'}',
+                            style: const TextStyle(fontSize: 11, color: Colors.black54),
+                          ),
                         if (o.price != null && o.price == cheapest && offers.length > 1)
                           Text('الأرخص', style: TextStyle(fontSize: 11, color: Colors.green.shade700)),
                         if (pinned == o.supplierId) const Text('⭐ مفضّل لهذا الدواء', style: TextStyle(fontSize: 11)),

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/whatsapp.dart';
 import '../data/cart.dart';
 import '../data/catalog.dart';
+import '../data/official.dart';
 import '../data/models.dart';
 import '../data/outbox.dart';
 import '../data/repo.dart';
@@ -602,20 +603,29 @@ class _CatalogPageState extends State<CatalogPage> {
     );
   }
 
-  /// What the pharmacy sells it at (owner 2026-12-24): the Ministry's price
-  /// when its list has it («يجب اعتماده»), else CAPHA's rule (up to 200
-  /// + 25 %, above + 15 %).
+  /// What the pharmacy sells it at, by CAPHA's rule (up to 200 + 25 %, above
+  /// + 15 %), and always beside it the Ministry's price when its list has it
+  /// (owner 2026-12-24: «لا تعتمده … خليها دائما جنب سعر البيع»); orange
+  /// when the sale is above it.
   Widget _saleLine(Product p, double cost) {
-    final official = widget.catalog.official[p.id] != null;
-    return Text(
-      'البيع ${money(widget.catalog.saleOf(p.id, cost))}', // blue: the Ministry's price
-      style: TextStyle(color: official ? AppColors.primary : AppColors.muted, fontSize: 11.5, fontWeight: FontWeight.w700),
+    final sale = saleFromCost(cost);
+    final o = widget.catalog.official[p.id];
+    final over = o != null && sale > o.public;
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: 'البيع ${money(sale)}', style: TextStyle(color: over ? AppColors.orange : AppColors.muted)),
+          if (o != null) TextSpan(text: '\nالمعتمد ${money(o.public)}', style: const TextStyle(color: AppColors.primary)),
+        ],
+      ),
+      textAlign: TextAlign.center,
+      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
     );
   }
 
   /// The Ministry's price, small under the name (owner 2026-12-24: «تطلع في
-  /// خانة صغيرة»), and beside it the list's wholesale price, the price sold
-  /// to the pharmacy («س.الصيدلية», not «الجملة»).
+  /// خانة صغيرة»), and beside it the list's wholesale price, the price the
+  /// pharmacy buys at («س.الشراء», not «الجملة»).
   Widget _officialTag(Product p) {
     final o = widget.catalog.official[p.id];
     if (o == null) return const SizedBox();
@@ -624,7 +634,7 @@ class _CatalogPageState extends State<CatalogPage> {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
       decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: 0.09), borderRadius: BorderRadius.circular(6)),
       child: Text(
-        'السعر المعتمد ${money(o.public)} · س.الصيدلية ${money(o.wholesale)}',
+        'السعر المعتمد ${money(o.public)} · س.الشراء ${money(o.wholesale)}',
         style: const TextStyle(color: AppColors.primary, fontSize: 11.5, fontWeight: FontWeight.w800),
       ),
     );
